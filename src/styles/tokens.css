@@ -1,0 +1,62 @@
+/* Samarth Design System Tokens (8px scale, Dark & Light Workspaces) */
+
+:root,
+[data-theme="dark"] {
+  --rc-bg: #0b0d12;
+  --rc-bg-subtle: #11141b;
+  --rc-surface: #151922;
+  --rc-surface-elevated: #1b202c;
+  --rc-border: rgba(255, 255, 255, 0.08);
+  --rc-border-strong: rgba(255, 255, 255, 0.16);
+  --rc-text: #f3f5f8;
+  --rc-text-muted: #98a2b3;
+  --rc-text-subtle: #667085;
+  --rc-accent: #5e6ad2;
+  --rc-accent-hover: #6c79e6;
+  --rc-accent-soft: rgba(94, 106, 210, 0.14);
+  --rc-success: #22c55e;
+  --rc-success-soft: rgba(34, 197, 94, 0.14);
+  --rc-warning: #f59e0b;
+  --rc-warning-soft: rgba(245, 158, 11, 0.14);
+  --rc-danger: #ef4444;
+  --rc-danger-soft: rgba(239, 68, 68, 0.14);
+  --rc-ring: rgba(94, 106, 210, 0.55);
+  --rc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --rc-shadow-md: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  --rc-bg: #f8f8f7;
+  --rc-bg-subtle: #f1f0ee;
+  --rc-surface: #ffffff;
+  --rc-surface-elevated: #fafafa;
+  --rc-border: rgba(15, 23, 42, 0.09);
+  --rc-border-strong: rgba(15, 23, 42, 0.18);
+  --rc-text: #111827;
+  --rc-text-muted: #4b5563;
+  --rc-text-subtle: #6b7280;
+  --rc-accent: #4353d8;
+  --rc-accent-hover: #3645c2;
+  --rc-accent-soft: rgba(67, 83, 216, 0.09);
+  --rc-success: #15803d;
+  --rc-success-soft: rgba(21, 128, 61, 0.1);
+  --rc-warning: #b45309;
+  --rc-warning-soft: rgba(180, 83, 9, 0.1);
+  --rc-danger: #dc2626;
+  --rc-danger-soft: rgba(220, 38, 38, 0.1);
+  --rc-ring: rgba(67, 83, 216, 0.45);
+  --rc-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --rc-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
