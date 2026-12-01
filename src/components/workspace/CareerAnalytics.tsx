@@ -87,7 +87,7 @@ export default function CareerAnalytics({
           </div>
         </Panel>
         <Panel className="p-5">
-          <div className="text-xs text-[var(--rc-text-muted)]">Master Snapshots</div>
+          <div className="text-xs text-[var(--rc-text-muted)]">Saved Snapshots</div>
           <div className="text-2xl font-semibold text-[var(--rc-text)] mt-1 tabular-nums">
             {versionCount}
           </div>
@@ -120,7 +120,7 @@ export default function CareerAnalytics({
         </Panel>
 
         <Panel className="p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-[var(--rc-text)]">Master Profile Depth</h3>
+          <h3 className="text-sm font-semibold text-[var(--rc-text)]">Capabilities Depth</h3>
           <div className="space-y-2.5 text-xs">
             <div className="flex justify-between py-2 border-b border-[var(--rc-border)]">
               <span className="text-[var(--rc-text-muted)]">Documented Work Experiences</span>

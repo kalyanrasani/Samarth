@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Samarth | Privacy-First Career Workspace",
+  title: "Samarth | Capabilities Workspace",
   description:
-    "Manage your Master Resume, score alignment against job descriptions, design crisp multi-page A4 resumes, and track applications and interview rounds.",
+    "Record your capabilities, compare roles clearly, sharpen crisp documents, and track applications.",
 };
 
 export default function RootLayout({

@@ -434,3 +434,79 @@ Return ONLY valid JSON matching the exact ResumeData structure.`;
   const analysis = await aiEvaluateJdMatch(optimizedResume, jd);
   return { optimizedResume, analysis };
 }
+
+export interface CapabilitiesSynthesisInput {
+  fullName: string;
+  jobTitle: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin?: string;
+  github?: string;
+  website?: string;
+  casualRoles: {
+    company: string;
+    role: string;
+    location: string;
+    startDate: string;
+    endDate: string;
+    current: boolean;
+    casualDescription: string;
+  }[];
+  rawSkills: string[];
+  projectsNote?: string;
+  educationNote?: string;
+  baseResume?: ResumeData;
+}
+
+/**
+ * Synthesizes casual human answers (or uploaded resume + missing gap answers) into a clean,
+ * authentic Summary, structured Skills, and crisp capability highlights.
+ */
+export async function aiSynthesizeCapabilities(
+  input: CapabilitiesSynthesisInput
+): Promise<ResumeData> {
+  const prompt = `You are a thoughtful career biographic assistant. Convert the user's casual answers into a clean, factual ResumeData JSON object.
+Rules:
+- Take the small details provided across personal details, roles, casual job descriptions, skills, and project/education notes, and write a crisp, authentic 3-sentence "summary" spotlighting real strengths.
+- Convert each role's casual description into 2-4 crisp impact bullets preserving strictly factual companies, roles, dates, and scope. Never invent numbers, employers, degrees, or skills not implied or supplied.
+- If a baseResume was provided, merge newly answered gaps cleanly without dropping valid prior entries.
+
+INPUT DATA:
+${JSON.stringify({
+    ...input,
+    baseResume: input.baseResume
+      ? {
+          ...input.baseResume,
+          personal: {
+            ...input.baseResume.personal,
+            photoUrl: undefined,
+            photoAssetPath: undefined,
+          },
+        }
+      : undefined,
+  })}
+
+Return ONLY valid JSON matching exact ResumeData structure:
+{
+  "personal": { "fullName": "", "jobTitle": "", "email": "", "phone": "", "location": "", "website": "", "linkedin": "", "github": "", "showPhoto": false, "photoShape": "circle" },
+  "summary": "",
+  "skills": { "technical": [], "tools": [], "soft": [], "languages": [] },
+  "experiences": [{ "id": "exp-1", "company": "", "role": "", "location": "", "startDate": "", "endDate": "", "current": false, "bullets": [] }],
+  "projects": [{ "id": "proj-1", "name": "", "description": "", "techStack": [], "link": "", "bullets": [] }],
+  "education": [{ "id": "edu-1", "institution": "", "degree": "", "field": "", "gradYear": "", "gpa": "" }],
+  "certifications": [{ "id": "cert-1", "name": "", "issuer": "", "year": "" }]
+}`;
+
+  const raw = await callGeminiGateway([{ text: prompt }], 0.25, true);
+  const synthesized = ResumeDataSchema.parse(parseJsonSafely(raw));
+
+  if (input.baseResume?.personal) {
+    synthesized.personal.showPhoto = input.baseResume.personal.showPhoto;
+    synthesized.personal.photoShape = input.baseResume.personal.photoShape;
+    synthesized.personal.photoAssetPath = input.baseResume.personal.photoAssetPath || '';
+    synthesized.personal.photoUrl = input.baseResume.personal.photoUrl || '';
+  }
+
+  return synthesized;
+}

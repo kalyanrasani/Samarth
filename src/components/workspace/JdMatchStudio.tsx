@@ -151,7 +151,7 @@ export default function JdMatchStudio({
       if (!res.ok) throw new Error(json.message || 'Could not tailor resume draft.');
       onChangeTailoredResume(json.data.optimizedResume);
       onChangeAnalysis(json.data.analysis);
-      toast.success('Created a tailored draft for this role without changing your Master Resume.');
+      toast.success('Created a tailored draft for this role without changing your Capabilities.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Tailoring failed.');
     } finally {
@@ -213,7 +213,7 @@ export default function JdMatchStudio({
             <GitBranch className="w-3.5 h-3.5 text-[var(--rc-accent)]" />
             <span>
               {modifiedBulletCount === 0
-                ? 'Master branch'
+                ? 'Synced with Capabilities'
                 : `${modifiedBulletCount} custom edits`}
             </span>
             {modifiedBulletCount > 0 && (
@@ -221,7 +221,7 @@ export default function JdMatchStudio({
                 type="button"
                 onClick={() => {
                   onChangeTailoredResume(masterResume);
-                  toast.message('Reset draft cleanly back to your Master Resume.');
+                  toast.message('Reset draft cleanly back to Capabilities.');
                 }}
                 className="ml-1 text-[var(--rc-accent)] hover:underline inline-flex items-center gap-0.5"
               >
@@ -231,7 +231,7 @@ export default function JdMatchStudio({
           </div>
 
           <Button variant="secondary" size="sm" onClick={onOpenStudio}>
-            Open Studio
+            Sharpen
             <ArrowRight className="w-3.5 h-3.5" />
           </Button>
         </div>
@@ -604,7 +604,7 @@ export default function JdMatchStudio({
                   Suggested Bullet Upgrades (You Choose What Applies)
                 </h3>
                 <p className="text-xs text-[var(--rc-text-muted)] mt-0.5">
-                  Apply an upgrade solely to this job&apos;s tailored draft, or promote strong wording back into your canonical Master Resume.
+                  Apply an upgrade to this role&apos;s tailored draft, or promote strong wording back into your Capabilities.
                 </p>
               </div>
               <div className="space-y-3">
@@ -644,7 +644,7 @@ export default function JdMatchStudio({
                           variant="ghost"
                           onClick={() => onPromoteBulletToMaster(imp.original, imp.improved)}
                         >
-                          Promote to Master
+                          Save to Capabilities
                         </Button>
                       </div>
                     </div>

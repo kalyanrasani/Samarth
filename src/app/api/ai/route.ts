@@ -13,6 +13,7 @@ import {
   aiGenerateCoverLetter,
   aiGenerateSurvey,
   aiOptimizeTailoredResume,
+  aiSynthesizeCapabilities,
 } from '@/server/ai/gemini-gateway';
 import {
   CoverLetterDataSchema,
@@ -78,6 +79,38 @@ const AiRequestSchema = z.discriminatedUnion('action', [
     action: z.literal('auto_optimize_resume'),
     resume: ResumeDataSchema,
     jd: JobDescriptionSchema,
+    explicitConsentForLockedDoc: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal('synthesize_capabilities'),
+    payload: z.object({
+      fullName: z.string().trim().max(120),
+      jobTitle: z.string().trim().max(150).default(''),
+      email: z.string().trim().max(160).default(''),
+      phone: z.string().trim().max(60).default(''),
+      location: z.string().trim().max(160).default(''),
+      linkedin: z.string().trim().max(240).optional(),
+      github: z.string().trim().max(240).optional(),
+      website: z.string().trim().max(240).optional(),
+      casualRoles: z
+        .array(
+          z.object({
+            company: z.string().trim().max(160).default(''),
+            role: z.string().trim().max(160).default(''),
+            location: z.string().trim().max(120).default(''),
+            startDate: z.string().trim().max(40).default(''),
+            endDate: z.string().trim().max(40).default(''),
+            current: z.boolean().default(false),
+            casualDescription: z.string().trim().max(3000).default(''),
+          })
+        )
+        .max(20)
+        .default([]),
+      rawSkills: z.array(z.string().trim().max(80)).max(60).default([]),
+      projectsNote: z.string().trim().max(3000).optional(),
+      educationNote: z.string().trim().max(2000).optional(),
+      baseResume: ResumeDataSchema.optional(),
+    }),
     explicitConsentForLockedDoc: z.boolean().optional(),
   }),
 ]);
@@ -203,6 +236,15 @@ export async function POST(req: NextRequest) {
         recordAuditEvent(ctx.supabase, ctx.userId, 'ai_tailor_resume', 'tailored_resume'),
       ]);
       return NextResponse.json({ success: true, data: result });
+    }
+
+    if (body.action === 'synthesize_capabilities') {
+      const resume = await aiSynthesizeCapabilities(body.payload);
+      await Promise.all([
+        recordAiUsage(ctx.supabase, ctx.userId, body.action, 'ok', Date.now() - startedAt),
+        recordAuditEvent(ctx.supabase, ctx.userId, 'ai_synthesize_capabilities', 'master_resume'),
+      ]);
+      return NextResponse.json({ success: true, data: { resume } });
     }
 
     return NextResponse.json({ success: false, error: 'INVALID_ACTION', message: 'Unsupported action.' }, { status: 400 });

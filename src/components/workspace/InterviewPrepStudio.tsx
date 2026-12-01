@@ -79,7 +79,7 @@ export default function InterviewPrepStudio({
           <HelpCircle className="w-6 h-6 text-[var(--rc-accent)] mx-auto" />
           <div className="text-sm font-medium text-[var(--rc-text)]">No prep questions yet</div>
           <p className="text-xs text-[var(--rc-text-muted)]">
-            Generate targeted discovery questions based on your active Master Resume and target JD.
+            Generate targeted discovery questions based on your Capabilities and target role.
           </p>
         </Panel>
       ) : (

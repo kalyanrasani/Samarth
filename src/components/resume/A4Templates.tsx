@@ -4,10 +4,23 @@ import React from 'react';
 import { RESUME_ACCENT_PALETTES, safeExternalUrl } from '@/lib/workspace-helpers';
 import type { ResumeData, ResumeLayoutConfig, ResumeSectionKey } from '@/types';
 
+export interface ResumePageSlice {
+  includeHeader: boolean;
+  includeSummary: boolean;
+  includeSkills: boolean;
+  experienceIds: string[];
+  projectIds: string[];
+  includeEducation: boolean;
+  includeCertifications: boolean;
+}
+
 interface A4TemplatesProps {
   resume: ResumeData;
   layout: ResumeLayoutConfig;
   elementId?: string;
+  slice?: ResumePageSlice;
+  fixedHeight?: boolean;
+  className?: string;
 }
 
 function getDensityMetrics(density: ResumeLayoutConfig['density'], scale: number) {
@@ -51,17 +64,38 @@ function renderPhoto(resume: ResumeData, layout: ResumeLayoutConfig, size = 66) 
 }
 
 /**
- * Pure inline-hex/RGB A4 Resume Renderer supporting 8 distinct layouts.
+ * Pure inline-hex/RGB A4 Resume Renderer supporting 8 distinct layouts and discrete page slicing.
  * Avoids Tailwind v4 oklch() colors inside this subtree so html2canvas PDF slicing
  * and native vector @media print never suffer color-parsing crashes or bleed.
  */
-export default function A4Templates({ resume, layout, elementId }: A4TemplatesProps) {
+export default function A4Templates({
+  resume,
+  layout,
+  elementId,
+  slice,
+  fixedHeight = false,
+  className = '',
+}: A4TemplatesProps) {
   const palette = RESUME_ACCENT_PALETTES[layout.accent] || RESUME_ACCENT_PALETTES.indigo;
   const m = getDensityMetrics(layout.density, layout.fontScale || 1);
 
   const visibleSections = layout.sectionOrder.filter(
     (sec) => !layout.hiddenSections.includes(sec)
   );
+
+  const includeHeader = slice ? slice.includeHeader : true;
+  const includeSummary = slice ? slice.includeSummary : true;
+  const includeSkills = slice ? slice.includeSkills : true;
+  const includeEducation = slice ? slice.includeEducation : true;
+  const includeCertifications = slice ? slice.includeCertifications : true;
+
+  const filteredExperiences = slice
+    ? resume.experiences.filter((e) => slice.experienceIds.includes(e.id))
+    : resume.experiences;
+
+  const filteredProjects = slice
+    ? resume.projects.filter((p) => slice.projectIds.includes(p.id))
+    : resume.projects;
 
   const contactItems = [
     resume.personal.email,
@@ -110,9 +144,14 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
 
   const renderSection = (key: ResumeSectionKey) => {
     if (key === 'summary') {
-      if (!resume.summary.trim()) return null;
+      if (!includeSummary || !resume.summary.trim()) return null;
       return (
-        <section key="summary" className="rc-avoid-break" style={{ marginBottom: `${m.sectionGap}px` }}>
+        <section
+          key="summary"
+          data-rc-block="summary"
+          className="rc-avoid-break"
+          style={{ marginBottom: `${m.sectionGap}px` }}
+        >
           <h2 style={sectionHeadingStyle}>Professional Summary</h2>
           <p style={{ margin: 0, color: '#1e293b', fontSize: `${m.baseFont}pt`, lineHeight: m.lineHeight }}>
             {resume.summary}
@@ -122,6 +161,7 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     }
 
     if (key === 'skills') {
+      if (!includeSkills) return null;
       const groups = [
         { label: 'Technical', items: resume.skills.technical },
         { label: 'Tools & Cloud', items: resume.skills.tools },
@@ -131,7 +171,12 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
       if (groups.length === 0) return null;
 
       return (
-        <section key="skills" className="rc-avoid-break" style={{ marginBottom: `${m.sectionGap}px` }}>
+        <section
+          key="skills"
+          data-rc-block="skills"
+          className="rc-avoid-break"
+          style={{ marginBottom: `${m.sectionGap}px` }}
+        >
           <h2 style={sectionHeadingStyle}>Core Skills</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${Math.max(4, m.itemGap - 3)}px` }}>
             {groups.map((grp) => (
@@ -146,13 +191,18 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     }
 
     if (key === 'experiences') {
-      if (resume.experiences.length === 0) return null;
+      if (filteredExperiences.length === 0) return null;
+      const isContinued =
+        Boolean(slice) &&
+        resume.experiences.length > 0 &&
+        filteredExperiences[0]?.id !== resume.experiences[0]?.id;
+
       return (
         <section key="experiences" style={{ marginBottom: `${m.sectionGap}px` }}>
-          <h2 style={sectionHeadingStyle}>Experience</h2>
+          <h2 style={sectionHeadingStyle}>{isContinued ? 'Experience (Continued)' : 'Experience'}</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${m.itemGap + 3}px` }}>
-            {resume.experiences.map((exp) => (
-              <div key={exp.id} className="rc-avoid-break">
+            {filteredExperiences.map((exp) => (
+              <div key={exp.id} data-rc-block={`exp:${exp.id}`} className="rc-avoid-break">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' }}>
                   <div style={{ fontSize: `${m.baseFont + 0.8}pt`, fontWeight: 700, color: '#0f172a' }}>
                     {exp.role || 'Role'}{' '}
@@ -192,15 +242,20 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     }
 
     if (key === 'projects') {
-      if (resume.projects.length === 0) return null;
+      if (filteredProjects.length === 0) return null;
+      const isContinued =
+        Boolean(slice) &&
+        resume.projects.length > 0 &&
+        filteredProjects[0]?.id !== resume.projects[0]?.id;
+
       return (
         <section key="projects" style={{ marginBottom: `${m.sectionGap}px` }}>
-          <h2 style={sectionHeadingStyle}>Projects</h2>
+          <h2 style={sectionHeadingStyle}>{isContinued ? 'Projects (Continued)' : 'Projects'}</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${m.itemGap + 2}px` }}>
-            {resume.projects.map((proj) => {
+            {filteredProjects.map((proj) => {
               const safeLink = safeExternalUrl(proj.link);
               return (
-                <div key={proj.id} className="rc-avoid-break">
+                <div key={proj.id} data-rc-block={`proj:${proj.id}`} className="rc-avoid-break">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
                     <span style={{ fontSize: `${m.baseFont + 0.6}pt`, fontWeight: 700, color: '#0f172a' }}>
                       {proj.name}
@@ -249,9 +304,14 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     }
 
     if (key === 'education') {
-      if (resume.education.length === 0) return null;
+      if (!includeEducation || resume.education.length === 0) return null;
       return (
-        <section key="education" className="rc-avoid-break" style={{ marginBottom: `${m.sectionGap}px` }}>
+        <section
+          key="education"
+          data-rc-block="education"
+          className="rc-avoid-break"
+          style={{ marginBottom: `${m.sectionGap}px` }}
+        >
           <h2 style={sectionHeadingStyle}>Education</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${m.itemGap}px` }}>
             {resume.education.map((edu) => (
@@ -276,9 +336,14 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     }
 
     if (key === 'certifications') {
-      if (resume.certifications.length === 0) return null;
+      if (!includeCertifications || resume.certifications.length === 0) return null;
       return (
-        <section key="certifications" className="rc-avoid-break" style={{ marginBottom: `${m.sectionGap}px` }}>
+        <section
+          key="certifications"
+          data-rc-block="certifications"
+          className="rc-avoid-break"
+          style={{ marginBottom: `${m.sectionGap}px` }}
+        >
           <h2 style={sectionHeadingStyle}>Certifications</h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {resume.certifications.map((cert) => (
@@ -313,12 +378,14 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
 
   const baseSheetStyle: React.CSSProperties = {
     width: '210mm',
+    height: fixedHeight ? '297mm' : undefined,
     minHeight: '297mm',
     backgroundColor: '#ffffff',
     color: '#0f172a',
     fontFamily,
     boxSizing: 'border-box',
     padding: `${m.pagePadding}px`,
+    overflow: fixedHeight ? 'hidden' : 'visible',
   };
 
   // Two-column layouts: 'nordic-sidebar' & 'two-column-slate'
@@ -331,6 +398,7 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
     return (
       <div
         id={elementId}
+        className={className}
         data-template={layout.template}
         style={{
           ...baseSheetStyle,
@@ -347,30 +415,32 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
             boxSizing: 'border-box',
           }}
         >
-          <div style={{ marginBottom: `${m.sectionGap + 2}px` }}>
-            {renderPhoto(resume, layout, 76)}
-            <h1
-              style={{
-                margin: layout.showPhoto && resume.personal.photoUrl ? '10px 0 2px 0' : '0 0 2px 0',
-                fontSize: `${m.baseFont + 7}pt`,
-                fontWeight: 800,
-                color: '#0f172a',
-                lineHeight: 1.15,
-              }}
-            >
-              {resume.personal.fullName || 'Your Name'}
-            </h1>
-            {resume.personal.jobTitle && (
-              <div style={{ fontSize: `${m.baseFont + 0.5}pt`, fontWeight: 600, color: palette.primary }}>
-                {resume.personal.jobTitle}
+          {includeHeader && (
+            <div data-rc-header="true" style={{ marginBottom: `${m.sectionGap + 2}px` }}>
+              {renderPhoto(resume, layout, 76)}
+              <h1
+                style={{
+                  margin: layout.showPhoto && resume.personal.photoUrl ? '10px 0 2px 0' : '0 0 2px 0',
+                  fontSize: `${m.baseFont + 7}pt`,
+                  fontWeight: 800,
+                  color: '#0f172a',
+                  lineHeight: 1.15,
+                }}
+              >
+                {resume.personal.fullName || 'Your Name'}
+              </h1>
+              {resume.personal.jobTitle && (
+                <div style={{ fontSize: `${m.baseFont + 0.5}pt`, fontWeight: 600, color: palette.primary }}>
+                  {resume.personal.jobTitle}
+                </div>
+              )}
+              <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '3px', fontSize: `${m.baseFont - 0.8}pt`, color: '#334155', wordBreak: 'break-word' }}>
+                {contactItems.map((c) => (
+                  <span key={c}>{c}</span>
+                ))}
               </div>
-            )}
-            <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '3px', fontSize: `${m.baseFont - 0.8}pt`, color: '#334155', wordBreak: 'break-word' }}>
-              {contactItems.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
             </div>
-          </div>
+          )}
 
           {orderedSidebar.map((sec) => renderSection(sec))}
         </aside>
@@ -385,35 +455,43 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
   // Editorial Banner Header ('header-banner')
   if (layout.template === 'header-banner') {
     return (
-      <div id={elementId} data-template={layout.template} style={{ ...baseSheetStyle, padding: 0 }}>
-        <header
-          style={{
-            backgroundColor: palette.primary,
-            color: '#ffffff',
-            padding: `${Math.max(22, m.pagePadding - 4)}px ${m.pagePadding}px`,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '16px',
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: `${m.baseFont + 10}pt`, fontWeight: 800, color: '#ffffff' }}>
-              {resume.personal.fullName || 'Your Name'}
-            </h1>
-            {resume.personal.jobTitle && (
-              <div style={{ marginTop: '2px', fontSize: `${m.baseFont + 1.5}pt`, color: '#e2e8f0', fontWeight: 500 }}>
-                {resume.personal.jobTitle}
+      <div
+        id={elementId}
+        className={className}
+        data-template={layout.template}
+        style={{ ...baseSheetStyle, padding: 0 }}
+      >
+        {includeHeader && (
+          <header
+            data-rc-header="true"
+            style={{
+              backgroundColor: palette.primary,
+              color: '#ffffff',
+              padding: `${Math.max(22, m.pagePadding - 4)}px ${m.pagePadding}px`,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '16px',
+            }}
+          >
+            <div>
+              <h1 style={{ margin: 0, fontSize: `${m.baseFont + 10}pt`, fontWeight: 800, color: '#ffffff' }}>
+                {resume.personal.fullName || 'Your Name'}
+              </h1>
+              {resume.personal.jobTitle && (
+                <div style={{ marginTop: '2px', fontSize: `${m.baseFont + 1.5}pt`, color: '#e2e8f0', fontWeight: 500 }}>
+                  {resume.personal.jobTitle}
+                </div>
+              )}
+              <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: `${m.baseFont - 0.8}pt`, color: '#f8fafc' }}>
+                {contactItems.map((c) => (
+                  <span key={c}>{c}</span>
+                ))}
               </div>
-            )}
-            <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: `${m.baseFont - 0.8}pt`, color: '#f8fafc' }}>
-              {contactItems.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
             </div>
-          </div>
-          {renderPhoto(resume, layout, 72)}
-        </header>
+            {renderPhoto(resume, layout, 72)}
+          </header>
+        )}
 
         <div style={{ padding: `${m.pagePadding - 4}px ${m.pagePadding}px` }}>
           {visibleSections.map((sec) => renderSection(sec))}
@@ -434,65 +512,68 @@ export default function A4Templates({ resume, layout, elementId }: A4TemplatesPr
   const isCenteredHeader = layout.template === 'executive-classic';
 
   return (
-    <div id={elementId} data-template={layout.template} style={baseSheetStyle}>
-      <header
-        style={{
-          borderBottom:
-            layout.template === 'minimalist-swiss'
-              ? '2px solid #0f172a'
-              : `2px solid ${palette.primary}`,
-          paddingBottom: '12px',
-          marginBottom: `${m.sectionGap}px`,
-          display: 'flex',
-          flexDirection: isCenteredHeader ? 'column' : 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          textAlign: isCenteredHeader ? 'center' : 'left',
-          gap: '14px',
-        }}
-      >
-        <div style={{ flex: 1 }}>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: `${m.baseFont + 10}pt`,
-              fontWeight: 800,
-              color: '#0f172a',
-              letterSpacing: layout.template === 'minimalist-swiss' ? '-0.02em' : 'normal',
-            }}
-          >
-            {resume.personal.fullName || 'Your Name'}
-          </h1>
-          {resume.personal.jobTitle && (
-            <div
+    <div id={elementId} className={className} data-template={layout.template} style={baseSheetStyle}>
+      {includeHeader && (
+        <header
+          data-rc-header="true"
+          style={{
+            borderBottom:
+              layout.template === 'minimalist-swiss'
+                ? '2px solid #0f172a'
+                : `2px solid ${palette.primary}`,
+            paddingBottom: '12px',
+            marginBottom: `${m.sectionGap}px`,
+            display: 'flex',
+            flexDirection: isCenteredHeader ? 'column' : 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            textAlign: isCenteredHeader ? 'center' : 'left',
+            gap: '14px',
+          }}
+        >
+          <div style={{ flex: 1 }}>
+            <h1
               style={{
-                marginTop: '2px',
-                fontSize: `${m.baseFont + 1.4}pt`,
-                fontWeight: 600,
-                color: layout.template === 'executive-classic' ? '#334155' : palette.primary,
+                margin: 0,
+                fontSize: `${m.baseFont + 10}pt`,
+                fontWeight: 800,
+                color: '#0f172a',
+                letterSpacing: layout.template === 'minimalist-swiss' ? '-0.02em' : 'normal',
               }}
             >
-              {resume.personal.jobTitle}
+              {resume.personal.fullName || 'Your Name'}
+            </h1>
+            {resume.personal.jobTitle && (
+              <div
+                style={{
+                  marginTop: '2px',
+                  fontSize: `${m.baseFont + 1.4}pt`,
+                  fontWeight: 600,
+                  color: layout.template === 'executive-classic' ? '#334155' : palette.primary,
+                }}
+              >
+                {resume.personal.jobTitle}
+              </div>
+            )}
+            <div
+              style={{
+                marginTop: '6px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: isCenteredHeader ? 'center' : 'flex-start',
+                gap: '4px 12px',
+                fontSize: `${m.baseFont - 0.7}pt`,
+                color: '#475569',
+              }}
+            >
+              {contactItems.map((c) => (
+                <span key={c}>{c}</span>
+              ))}
             </div>
-          )}
-          <div
-            style={{
-              marginTop: '6px',
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: isCenteredHeader ? 'center' : 'flex-start',
-              gap: '4px 12px',
-              fontSize: `${m.baseFont - 0.7}pt`,
-              color: '#475569',
-            }}
-          >
-            {contactItems.map((c) => (
-              <span key={c}>{c}</span>
-            ))}
           </div>
-        </div>
-        {renderPhoto(resume, layout, 68)}
-      </header>
+          {renderPhoto(resume, layout, 68)}
+        </header>
+      )}
 
       <div>{orderedForSingleColumn.map((sec) => renderSection(sec))}</div>
     </div>

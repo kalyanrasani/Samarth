@@ -3,24 +3,25 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   BarChart3,
   Briefcase,
   FileSignature,
-  FileText,
   HelpCircle,
   Layers,
   LogOut,
   Menu,
+  PenTool,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
 import ThreeCanvas from '@/components/ThreeCanvas';
 import { Button, Panel, ThemeToggle, WorkspaceSkeleton } from '@/components/ui/Primitives';
-import MasterResumeHub from '@/components/workspace/MasterResumeHub';
+import CapabilitiesOnboarding from '@/components/workspace/CapabilitiesOnboarding';
+import CapabilitiesHub from '@/components/workspace/CapabilitiesHub';
 import JdMatchStudio from '@/components/workspace/JdMatchStudio';
 import ResumeStudio from '@/components/resume/ResumeStudio';
 import ApplicationTracker from '@/components/applications/ApplicationTracker';
@@ -54,9 +55,9 @@ import type {
 } from '@/types';
 
 type WorkspaceTab =
-  | 'master'
-  | 'match'
-  | 'studio'
+  | 'capabilities'
+  | 'compare'
+  | 'sharpen'
   | 'tracker'
   | 'cover'
   | 'prep'
@@ -80,23 +81,24 @@ export default function WorkspaceShell() {
 
   const [booting, setBooting] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('master');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('capabilities');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
-  // Persistent database state
+  // Persistent backend state
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [settings, setSettings] = useState<UserPrivacySettings>(DEFAULT_SETTINGS);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
 
-  const [masterResume, setMasterResume] = useState<ResumeData>(emptyResume);
+  const [capabilities, setCapabilities] = useState<ResumeData>(emptyResume);
   const [layoutConfig, setLayoutConfig] = useState<ResumeLayoutConfig>(DEFAULT_CLIENT_LAYOUT);
   const [versions, setVersions] = useState<ResumeVersionRecord[]>([]);
-  const [masterUpdatedAt, setMasterUpdatedAt] = useState<string | null>(null);
-  const [savingMaster, setSavingMaster] = useState(false);
+  const [capabilitiesUpdatedAt, setCapabilitiesUpdatedAt] = useState<string | null>(null);
+  const [savingCapabilities, setSavingCapabilities] = useState(false);
 
   const [applications, setApplications] = useState<JobApplicationRecord[]>([]);
 
-  // Active role-tailoring state (never mutates Master Resume unless user promotes)
+  // Active role-tailoring draft (branches cleanly from Capabilities)
   const [tailoredResume, setTailoredResume] = useState<ResumeData>(emptyResume);
   const [activeJd, setActiveJd] = useState<JobDescription>({
     title: '',
@@ -128,7 +130,7 @@ export default function WorkspaceShell() {
       }
 
       if (profileRes.status === 503) {
-        setAuthError('Workspace database services are not configured in environment variables yet.');
+        setAuthError('Workspace authentication configuration is pending.');
         return;
       }
 
@@ -149,34 +151,41 @@ export default function WorkspaceShell() {
         setTheme(profileJson.data.settings.theme);
       }
 
-      const loadedMaster = resumesJson.data.masterResume;
-      if (loadedMaster) {
-        setMasterResume(loadedMaster.resume);
-        setTailoredResume(loadedMaster.resume);
-        setLayoutConfig(loadedMaster.layoutConfig || DEFAULT_CLIENT_LAYOUT);
-        setMasterUpdatedAt(loadedMaster.updatedAt);
-      } else if (profileJson.data.profile) {
+      const loadedRecord = resumesJson.data.masterResume;
+      if (loadedRecord) {
+        setCapabilities(loadedRecord.resume);
+        setTailoredResume(loadedRecord.resume);
+        setLayoutConfig(loadedRecord.layoutConfig || DEFAULT_CLIENT_LAYOUT);
+        setCapabilitiesUpdatedAt(loadedRecord.updatedAt);
+
+        const isBlank =
+          !loadedRecord.resume.personal?.fullName?.trim() &&
+          loadedRecord.resume.experiences.length === 0 &&
+          !loadedRecord.resume.summary?.trim();
+        setShowOnboarding(isBlank);
+      } else {
         const seeded: ResumeData = {
           ...emptyResume,
           personal: {
             ...emptyResume.personal,
-            fullName: profileJson.data.profile.fullName || '',
-            jobTitle: profileJson.data.profile.headline || '',
-            email: profileJson.data.profile.email || '',
-            phone: profileJson.data.profile.phone || '',
-            location: profileJson.data.profile.location || '',
-            photoAssetPath: profileJson.data.profile.avatarAssetPath || '',
-            photoUrl: profileJson.data.profile.avatarSignedUrl || '',
+            fullName: profileJson.data.profile?.fullName || '',
+            jobTitle: profileJson.data.profile?.headline || '',
+            email: profileJson.data.profile?.email || '',
+            phone: profileJson.data.profile?.phone || '',
+            location: profileJson.data.profile?.location || '',
+            photoAssetPath: profileJson.data.profile?.avatarAssetPath || '',
+            photoUrl: profileJson.data.profile?.avatarSignedUrl || '',
           },
         };
-        setMasterResume(seeded);
+        setCapabilities(seeded);
         setTailoredResume(seeded);
+        setShowOnboarding(true);
       }
 
       setVersions(resumesJson.data.versions || []);
       setApplications(appsJson.data.applications || []);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Workspace hydration failed.');
+      setAuthError(err instanceof Error ? err.message : 'Workspace could not load.');
     } finally {
       setBooting(false);
     }
@@ -189,12 +198,12 @@ export default function WorkspaceShell() {
     return () => clearTimeout(t);
   }, [hydrateWorkspace]);
 
-  async function handlePersistMasterResume(
+  async function handlePersistCapabilities(
     nextResume: ResumeData,
     source: ResumeVersionRecord['source'] = 'manual_edit',
-    summaryNote = 'Updated Master Resume'
+    summaryNote = 'Updated Capabilities'
   ) {
-    setSavingMaster(true);
+    setSavingCapabilities(true);
     try {
       const res = await fetch('/api/resumes', {
         method: 'PUT',
@@ -208,19 +217,20 @@ export default function WorkspaceShell() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message);
-      setMasterResume(json.data.masterResume.resume);
-      setMasterUpdatedAt(json.data.masterResume.updatedAt);
+      setCapabilities(json.data.masterResume.resume);
+      setTailoredResume(json.data.masterResume.resume);
+      setCapabilitiesUpdatedAt(json.data.masterResume.updatedAt);
       setVersions(json.data.versions || []);
-      toast.success('Master Resume saved cleanly.');
+      toast.success('Saved cleanly.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed saving Master Resume.');
+      toast.error(err instanceof Error ? err.message : 'Failed saving Capabilities.');
     } finally {
-      setSavingMaster(false);
+      setSavingCapabilities(false);
     }
   }
 
   async function handleRestoreVersion(versionId: string) {
-    setSavingMaster(true);
+    setSavingCapabilities(true);
     try {
       const res = await fetch('/api/resumes', {
         method: 'POST',
@@ -229,26 +239,26 @@ export default function WorkspaceShell() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message);
-      setMasterResume(json.data.masterResume.resume);
+      setCapabilities(json.data.masterResume.resume);
       setTailoredResume(json.data.masterResume.resume);
-      setMasterUpdatedAt(json.data.masterResume.updatedAt);
+      setCapabilitiesUpdatedAt(json.data.masterResume.updatedAt);
       setVersions(json.data.versions || []);
-      toast.success('Restored snapshot into Master Resume.');
+      toast.success('Snapshot restored.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Restore failed.');
     } finally {
-      setSavingMaster(false);
+      setSavingCapabilities(false);
     }
   }
 
-  async function handlePromoteBulletToMaster(original: string, improved: string) {
-    const nextExps = masterResume.experiences.map((exp) => ({
+  async function handlePromoteBulletToCapabilities(original: string, improved: string) {
+    const nextExps = capabilities.experiences.map((exp) => ({
       ...exp,
       bullets: exp.bullets.map((b) => (b.trim() === original.trim() ? improved : b)),
     }));
-    const nextMaster = { ...masterResume, experiences: nextExps };
-    setMasterResume(nextMaster);
-    await handlePersistMasterResume(nextMaster, 'promoted_from_jd', 'Promoted improved bullet from JD review');
+    const nextRecord = { ...capabilities, experiences: nextExps };
+    setCapabilities(nextRecord);
+    await handlePersistCapabilities(nextRecord, 'promoted_from_jd', 'Updated bullet from Compare');
   }
 
   async function handleCreateApplication(payload: {
@@ -277,10 +287,10 @@ export default function WorkspaceShell() {
       if (!res.ok) throw new Error(json.message);
       const created: JobApplicationRecord = json.data.application;
       setApplications((prev) => [created, ...prev]);
-      toast.success(`Added ${created.jobTitle} at ${created.company} to tracker.`);
+      toast.success(`Added ${created.jobTitle} at ${created.company}.`);
       return created;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create application.');
+      toast.error(err instanceof Error ? err.message : 'Could not save application.');
       return null;
     }
   }
@@ -338,9 +348,9 @@ export default function WorkspaceShell() {
       });
       if (!res.ok) throw new Error('Delete failed.');
       setApplications((prev) => prev.filter((a) => a.id !== id));
-      toast.success('Application archived.');
+      toast.success('Application removed.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Archive failed.');
+      toast.error(err instanceof Error ? err.message : 'Remove failed.');
     }
   }
 
@@ -373,7 +383,7 @@ export default function WorkspaceShell() {
       );
       toast.success(`Saved round: ${savedRound.roundName}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update interview round.');
+      toast.error(err instanceof Error ? err.message : 'Could not save interview round.');
     }
   }
 
@@ -391,9 +401,9 @@ export default function WorkspaceShell() {
             : app
         )
       );
-      toast.success('Interview round removed.');
+      toast.success('Round removed.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Round deletion failed.');
+      toast.error(err instanceof Error ? err.message : 'Delete failed.');
     }
   }
 
@@ -406,25 +416,31 @@ export default function WorkspaceShell() {
     router.refresh();
   }
 
-  const navItems: { id: WorkspaceTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'master', label: 'Master Resume', icon: <Layers className="w-4 h-4" /> },
-    { id: 'match', label: 'Compare Role', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'studio', label: 'Studio', icon: <FileText className="w-4 h-4" /> },
+  const primaryMenu: { id: WorkspaceTab; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'capabilities', label: 'Capabilities', icon: <Layers className="w-4 h-4" /> },
+    { id: 'compare', label: 'Compare', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'sharpen', label: 'Sharpen', icon: <PenTool className="w-4 h-4" /> },
     {
       id: 'tracker',
-      label: 'Applications',
+      label: 'Application Tracker',
       icon: <Briefcase className="w-4 h-4" />,
       badge: applications.length || undefined,
     },
-    { id: 'cover', label: 'Cover Letter', icon: <FileSignature className="w-4 h-4" /> },
-    { id: 'prep', label: 'Prep', icon: <HelpCircle className="w-4 h-4" /> },
-    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
-    { id: 'privacy', label: 'Account', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
+
+  const secondaryMenu: { id: WorkspaceTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'cover', label: 'Cover Letter', icon: <FileSignature className="w-4 h-4" /> },
+    { id: 'prep', label: 'Interview Prep', icon: <HelpCircle className="w-4 h-4" /> },
+    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
+    { id: 'privacy', label: 'Account & Privacy', icon: <ShieldCheck className="w-4 h-4" /> },
+  ];
+
+  const activeLabel =
+    [...primaryMenu, ...secondaryMenu].find((m) => m.id === activeTab)?.label || 'Capabilities';
 
   if (booting) {
     return (
-      <div className="min-h-screen bg-[var(--rc-bg)] text-[var(--rc-text)] max-w-6xl mx-auto py-10 px-4">
+      <div className="min-h-screen bg-[var(--rc-bg)] text-[var(--rc-text)] max-w-5xl mx-auto py-14 px-6">
         <WorkspaceSkeleton />
       </div>
     );
@@ -434,7 +450,7 @@ export default function WorkspaceShell() {
     return (
       <div className="min-h-screen bg-[var(--rc-bg)] text-[var(--rc-text)] flex items-center justify-center p-6">
         <Panel className="max-w-md w-full p-6 space-y-4">
-          <div className="text-base font-semibold text-[var(--rc-text)]">
+          <div className="text-base font-medium text-[var(--rc-text)]">
             Workspace Access Required
           </div>
           <p className="text-xs text-[var(--rc-text-muted)] leading-relaxed">{authError}</p>
@@ -446,7 +462,7 @@ export default function WorkspaceShell() {
             </Link>
             <Link href="/" className="flex-1">
               <Button variant="secondary" className="w-full">
-                Back Home
+                Home
               </Button>
             </Link>
           </div>
@@ -456,220 +472,301 @@ export default function WorkspaceShell() {
   }
 
   return (
-    <div className="min-h-screen relative flex flex-col md:flex-row bg-[var(--rc-bg)] text-[var(--rc-text)]">
+    <div className="min-h-screen relative bg-[var(--rc-bg)] text-[var(--rc-text)]">
       <ThreeCanvas />
 
-      {/* Mobile Header */}
-      <header className="no-print md:hidden relative z-20 flex items-center justify-between px-5 py-3.5 border-b border-[var(--rc-border)] bg-[var(--rc-surface)]/80 backdrop-blur-xl">
-        <Link href="/" className="inline-flex items-baseline gap-2">
-          <span className="text-sm font-semibold tracking-[0.22em] uppercase">Samarth</span>
-          <span className="text-[11px] text-[var(--rc-text-subtle)]">सामर्थ्य</span>
-        </Link>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="h-9 w-9 inline-flex items-center justify-center rounded-[9px] border border-[var(--rc-border)]"
-            aria-label="Toggle workspace navigation"
-          >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-          </button>
+      {/* Minimal Floating Top Bar with Single Left-Side Menu Button */}
+      <header className="no-print sticky top-0 z-30 backdrop-blur-md bg-[var(--rc-bg)]/60 border-b border-[var(--rc-border)]/70">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open Samarth menu"
+              className="inline-flex items-center gap-2.5 h-9 px-3.5 rounded-full border border-[var(--rc-border-strong)] bg-[var(--rc-surface)]/80 hover:border-[var(--rc-accent)] text-xs font-medium text-[var(--rc-text)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Menu className="w-4 h-4 text-[var(--rc-accent)] shrink-0" />
+              <span className="tracking-[0.16em] uppercase font-semibold">Samarth</span>
+              <span className="text-[var(--rc-border-strong)]">/</span>
+              <span className="text-[var(--rc-text-muted)] font-normal">{activeLabel}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
-      {/* Sidebar */}
-      <aside
-        className={`no-print relative z-20 md:w-60 md:shrink-0 border-r border-[var(--rc-border)] bg-[var(--rc-surface)]/75 backdrop-blur-xl flex flex-col justify-between p-5 ${mobileMenuOpen ? 'block' : 'hidden md:flex'
-          }`}
-      >
-        <div className="space-y-8">
-          <div className="hidden md:flex items-center justify-between px-1">
-            <Link href="/" className="inline-flex items-baseline gap-2">
-              <span className="text-xs font-semibold tracking-[0.22em] uppercase text-[var(--rc-text)]">
-                Samarth
-              </span>
-              <span className="text-[10px] text-[var(--rc-text-subtle)]">सामर्थ्य</span>
-            </Link>
-            <ThemeToggle />
-          </div>
-
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-xs font-medium transition-colors cursor-pointer ${active
-                    ? 'bg-[var(--rc-accent-soft)] text-[var(--rc-accent)]'
-                    : 'text-[var(--rc-text-muted)] hover:text-[var(--rc-text)] hover:bg-[var(--rc-bg)]'
-                    }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--rc-surface-elevated)] border border-[var(--rc-border)] text-[var(--rc-text)]">
-                      {item.badge}
+      {/* Single Left-Side Slide-Over Drawer Menu */}
+      <AnimatePresence>
+        {menuOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMenuOpen(false)}
+              className="no-print fixed inset-0 z-40 bg-black/50 backdrop-blur-xs"
+            />
+            <motion.aside
+              initial={reduceMotion ? false : { x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={reduceMotion ? undefined : { x: '-100%' }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              className="no-print fixed top-0 left-0 bottom-0 z-50 w-72 border-r border-[var(--rc-border-strong)] bg-[var(--rc-surface)]/92 backdrop-blur-2xl p-6 flex flex-col justify-between"
+            >
+              <div className="space-y-8">
+                <div className="flex items-center justify-between">
+                  <Link
+                    href="/"
+                    className="inline-flex items-baseline gap-2"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    <span className="text-xs font-semibold tracking-[0.22em] uppercase text-[var(--rc-text)]">
+                      Samarth
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                    <span className="text-[11px] text-[var(--rc-text-subtle)]">सामर्थ्य</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen(false)}
+                    aria-label="Close menu"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded-full border border-[var(--rc-border)] text-[var(--rc-text-muted)] hover:text-[var(--rc-text)] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-        <div className="pt-4 mt-4 border-t border-[var(--rc-border)] space-y-2.5">
-          <div className="px-2">
-            <div className="text-xs font-medium text-[var(--rc-text)] truncate">
-              {profile?.fullName || 'Workspace Member'}
-            </div>
-            <div className="text-[11px] text-[var(--rc-text-subtle)] truncate">
-              {profile?.email}
-            </div>
-          </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="w-full justify-start"
-            icon={<LogOut className="w-3.5 h-3.5" />}
-            onClick={handleSignOut}
+                {/* Primary 4 Menus */}
+                <nav className="space-y-1">
+                  {primaryMenu.map((item) => {
+                    const active = !showOnboarding && activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setShowOnboarding(false);
+                          setActiveTab(item.id);
+                          setMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-[10px] text-sm font-normal transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[var(--rc-accent-soft)] text-[var(--rc-accent)] font-medium'
+                            : 'text-[var(--rc-text-muted)] hover:text-[var(--rc-text)] hover:bg-[var(--rc-bg)]/60'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </span>
+                        {item.badge !== undefined && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--rc-surface-elevated)] border border-[var(--rc-border)] text-[var(--rc-text)]">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="border-t border-[var(--rc-border)] pt-5 space-y-1">
+                  {secondaryMenu.map((item) => {
+                    const active = !showOnboarding && activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setShowOnboarding(false);
+                          setActiveTab(item.id);
+                          setMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-[10px] text-xs transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[var(--rc-accent-soft)] text-[var(--rc-accent)] font-medium'
+                            : 'text-[var(--rc-text-muted)] hover:text-[var(--rc-text)] hover:bg-[var(--rc-bg)]/60'
+                        }`}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[var(--rc-border)] space-y-3">
+                <div className="px-2">
+                  <div className="text-xs font-medium text-[var(--rc-text)] truncate">
+                    {profile?.fullName || capabilities.personal.fullName || 'Workspace Member'}
+                  </div>
+                  <div className="text-[11px] text-[var(--rc-text-subtle)] truncate">
+                    {profile?.email}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  icon={<LogOut className="w-3.5 h-3.5" />}
+                  onClick={handleSignOut}
+                >
+                  Sign Out
+                </Button>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Main Open Canvas Content */}
+      <main className="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10">
+        {showOnboarding ? (
+          <CapabilitiesOnboarding
+            initialResume={capabilities}
+            defaultEmail={profile?.email || ''}
+            defaultName={profile?.fullName || ''}
+            onComplete={async (synthesized, note) => {
+              setCapabilities(synthesized);
+              setTailoredResume(synthesized);
+              await handlePersistCapabilities(synthesized, 'manual_edit', note);
+              setShowOnboarding(false);
+              setActiveTab('capabilities');
+            }}
+            onSkip={() => {
+              setShowOnboarding(false);
+              setActiveTab('capabilities');
+            }}
+          />
+        ) : (
+          <motion.div
+            key={activeTab}
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
           >
-            Sign Out
-          </Button>
-        </div>
-      </aside>
+            {activeTab === 'capabilities' && (
+              <CapabilitiesHub
+                resume={capabilities}
+                layoutConfig={layoutConfig}
+                versions={versions}
+                applicationsCount={applications.length}
+                lastUpdatedAt={capabilitiesUpdatedAt}
+                saving={savingCapabilities}
+                onChangeResume={(next) => {
+                  setCapabilities(next);
+                  setTailoredResume(next);
+                }}
+                onPersistCapabilities={handlePersistCapabilities}
+                onRestoreVersion={handleRestoreVersion}
+                onLaunchGuidedFlow={() => setShowOnboarding(true)}
+                onOpenSharpen={() => setActiveTab('sharpen')}
+                onOpenCompare={() => setActiveTab('compare')}
+              />
+            )}
 
-      {/* Workspace Main Content */}
-      <main className="relative z-10 flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
-        <motion.div
-          key={activeTab}
-          initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        >
-          {activeTab === 'master' && (
-            <MasterResumeHub
-              resume={masterResume}
-              layoutConfig={layoutConfig}
-              versions={versions}
-              lastUpdatedAt={masterUpdatedAt}
-              saving={savingMaster}
-              onChangeResume={(next) => {
-                setMasterResume(next);
-                setTailoredResume(next);
-              }}
-              onPersistMasterResume={handlePersistMasterResume}
-              onRestoreVersion={handleRestoreVersion}
-              onOpenStudio={() => setActiveTab('studio')}
-              onOpenMatchStudio={() => setActiveTab('match')}
-            />
-          )}
+            {activeTab === 'compare' && (
+              <JdMatchStudio
+                masterResume={capabilities}
+                tailoredResume={tailoredResume}
+                jd={activeJd}
+                analysis={matchAnalysis}
+                savingApp={savingApp}
+                onChangeJd={setActiveJd}
+                onChangeTailoredResume={setTailoredResume}
+                onChangeAnalysis={setMatchAnalysis}
+                onPromoteBulletToMaster={handlePromoteBulletToCapabilities}
+                onSaveToTracker={handleSaveActiveMatchToTracker}
+                onOpenStudio={() => setActiveTab('sharpen')}
+              />
+            )}
 
-          {activeTab === 'match' && (
-            <JdMatchStudio
-              masterResume={masterResume}
-              tailoredResume={tailoredResume}
-              jd={activeJd}
-              analysis={matchAnalysis}
-              savingApp={savingApp}
-              onChangeJd={setActiveJd}
-              onChangeTailoredResume={setTailoredResume}
-              onChangeAnalysis={setMatchAnalysis}
-              onPromoteBulletToMaster={handlePromoteBulletToMaster}
-              onSaveToTracker={handleSaveActiveMatchToTracker}
-              onOpenStudio={() => setActiveTab('studio')}
-            />
-          )}
+            {activeTab === 'sharpen' && (
+              <ResumeStudio
+                resume={tailoredResume}
+                layoutConfig={layoutConfig}
+                activeJd={activeJd}
+                savingMaster={savingCapabilities}
+                onChangeResume={setTailoredResume}
+                onChangeLayout={setLayoutConfig}
+                onSaveToMaster={handlePersistCapabilities}
+              />
+            )}
 
-          {activeTab === 'studio' && (
-            <ResumeStudio
-              resume={tailoredResume}
-              layoutConfig={layoutConfig}
-              activeJd={activeJd}
-              savingMaster={savingMaster}
-              onChangeResume={setTailoredResume}
-              onChangeLayout={setLayoutConfig}
-              onSaveToMaster={handlePersistMasterResume}
-            />
-          )}
+            {activeTab === 'tracker' && (
+              <ApplicationTracker
+                applications={applications}
+                masterResume={capabilities}
+                onCreateApplication={handleCreateApplication}
+                onUpdateApplication={handleUpdateApplication}
+                onDeleteApplication={handleDeleteApplication}
+                onUpsertRound={handleUpsertRound}
+                onDeleteRound={handleDeleteRound}
+                onLoadApplicationIntoWorkspace={(app) => {
+                  setTailoredResume(app.tailoredResume);
+                  setLayoutConfig(app.templateConfig || DEFAULT_CLIENT_LAYOUT);
+                  setActiveJd({
+                    title: app.jobTitle,
+                    company: app.company,
+                    location: app.location,
+                    jobUrl: app.jobUrl,
+                    rawText: app.jdRawText,
+                    structured: app.jdStructured,
+                  });
+                  setMatchAnalysis(app.matchAnalysis);
+                  setCoverLetter(app.coverLetter);
+                  setSurveyQuestions(app.surveyQuestions || []);
+                  setActiveTab('sharpen');
+                  toast.success(`Opened tailored draft for ${app.jobTitle} at ${app.company}.`);
+                }}
+              />
+            )}
 
-          {activeTab === 'tracker' && (
-            <ApplicationTracker
-              applications={applications}
-              masterResume={masterResume}
-              onCreateApplication={handleCreateApplication}
-              onUpdateApplication={handleUpdateApplication}
-              onDeleteApplication={handleDeleteApplication}
-              onUpsertRound={handleUpsertRound}
-              onDeleteRound={handleDeleteRound}
-              onLoadApplicationIntoWorkspace={(app) => {
-                setTailoredResume(app.tailoredResume);
-                setLayoutConfig(app.templateConfig || DEFAULT_CLIENT_LAYOUT);
-                setActiveJd({
-                  title: app.jobTitle,
-                  company: app.company,
-                  location: app.location,
-                  jobUrl: app.jobUrl,
-                  rawText: app.jdRawText,
-                  structured: app.jdStructured,
-                });
-                setMatchAnalysis(app.matchAnalysis);
-                setCoverLetter(app.coverLetter);
-                setSurveyQuestions(app.surveyQuestions || []);
-                setActiveTab('studio');
-                toast.success(`Loaded tailored draft for ${app.jobTitle} at ${app.company}.`);
-              }}
-            />
-          )}
+            {activeTab === 'cover' && (
+              <CoverLetterStudio
+                resume={tailoredResume}
+                jd={activeJd}
+                surveyQuestions={surveyQuestions}
+                coverLetter={coverLetter}
+                onChangeCoverLetter={setCoverLetter}
+              />
+            )}
 
-          {activeTab === 'cover' && (
-            <CoverLetterStudio
-              resume={tailoredResume}
-              jd={activeJd}
-              surveyQuestions={surveyQuestions}
-              coverLetter={coverLetter}
-              onChangeCoverLetter={setCoverLetter}
-            />
-          )}
+            {activeTab === 'prep' && (
+              <InterviewPrepStudio
+                resume={tailoredResume}
+                jd={activeJd}
+                questions={surveyQuestions}
+                onChangeQuestions={setSurveyQuestions}
+              />
+            )}
 
-          {activeTab === 'prep' && (
-            <InterviewPrepStudio
-              resume={tailoredResume}
-              jd={activeJd}
-              questions={surveyQuestions}
-              onChangeQuestions={setSurveyQuestions}
-            />
-          )}
+            {activeTab === 'analytics' && (
+              <CareerAnalytics
+                applications={applications}
+                masterResume={capabilities}
+                versionCount={versions.length}
+              />
+            )}
 
-          {activeTab === 'analytics' && (
-            <CareerAnalytics
-              applications={applications}
-              masterResume={masterResume}
-              versionCount={versions.length}
-            />
-          )}
-
-          {activeTab === 'privacy' && profile && (
-            <PrivacyCenter
-              key={`${profile.id}-${profile.updatedAt}`}
-              profile={profile}
-              settings={settings}
-              auditLogs={auditLogs}
-              onProfileUpdated={setProfile}
-              onSettingsUpdated={(next) => {
-                setSettings(next);
-                if (next.theme) setTheme(next.theme);
-              }}
-            />
-          )}
-        </motion.div>
+            {activeTab === 'privacy' && profile && (
+              <PrivacyCenter
+                key={`${profile.id}-${profile.updatedAt}`}
+                profile={profile}
+                settings={settings}
+                auditLogs={auditLogs}
+                onProfileUpdated={setProfile}
+                onSettingsUpdated={(next) => {
+                  setSettings(next);
+                  if (next.theme) setTheme(next.theme);
+                }}
+              />
+            )}
+          </motion.div>
+        )}
       </main>
     </div>
   );

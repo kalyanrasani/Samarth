@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import SamarthHeroCanvas from '@/components/three/SamarthHeroCanvas';
@@ -12,6 +13,7 @@ import {
 } from '@/lib/supabase/client';
 
 export default function HomePage() {
+  const router = useRouter();
   const reduceMotion = useReducedMotion();
   const [signedIn, setSignedIn] = useState(false);
   const [heroHoverBoost, setHeroHoverBoost] = useState(0);
@@ -19,14 +21,39 @@ export default function HomePage() {
   const cursorRingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const search = window.location.search;
+      const hash = window.location.hash;
+
+      if (hash.includes('type=recovery')) {
+        window.location.replace(`/reset-password?mode=update${hash}`);
+        return;
+      }
+      if (search.includes('code=') || search.includes('token_hash=')) {
+        window.location.replace(`/auth/callback${search}`);
+        return;
+      }
+    }
+
     if (!isSupabaseBrowserConfigured()) return;
     const supabase = createSupabaseBrowserClient();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        router.replace('/reset-password?mode=update');
+      }
+    });
+
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user && user.email_confirmed_at) {
         setSignedIn(true);
       }
     });
-  }, []);
+
+    return () => {
+      authSub.subscription.unsubscribe();
+    };
+  }, [router]);
 
   // Zero-re-render subtle desktop pointer ring
   useEffect(() => {

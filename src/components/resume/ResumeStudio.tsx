@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DndContext,
@@ -35,7 +35,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Button, Panel } from '@/components/ui/Primitives';
-import A4Templates from '@/components/resume/A4Templates';
+import A4Templates, { type ResumePageSlice } from '@/components/resume/A4Templates';
 import PreparingLoader from '@/components/animations/PreparingLoader';
 import {
   RESUME_ACCENT_PALETTES,
@@ -50,7 +50,8 @@ import type {
   ResumeVersionRecord,
 } from '@/types';
 
-const A4_PAGE_HEIGHT_PX = 1122; // 297mm at 96 DPI reference height
+const PAGE_HEIGHT_PX = 1122; // 297mm @ 96dpi
+const USABLE_HEIGHT_PX = 1042; // Safe vertical content allowance inside margins
 
 const SECTION_LABELS: Record<ResumeSectionKey, string> = {
   summary: 'Professional Summary',
@@ -60,6 +61,30 @@ const SECTION_LABELS: Record<ResumeSectionKey, string> = {
   education: 'Education',
   certifications: 'Certifications',
 };
+
+function createEmptySlice(includeHeader = false): ResumePageSlice {
+  return {
+    includeHeader,
+    includeSummary: false,
+    includeSkills: false,
+    experienceIds: [],
+    projectIds: [],
+    includeEducation: false,
+    includeCertifications: false,
+  };
+}
+
+function createFullSlice(resume: ResumeData): ResumePageSlice {
+  return {
+    includeHeader: true,
+    includeSummary: true,
+    includeSkills: true,
+    experienceIds: resume.experiences.map((e) => e.id),
+    projectIds: resume.projects.map((p) => p.id),
+    includeEducation: true,
+    includeCertifications: true,
+  };
+}
 
 function SortableSectionRow({
   id,
@@ -132,48 +157,95 @@ export default function ResumeStudio({
   onSaveToMaster,
 }: ResumeStudioProps) {
   const [editorTab, setEditorTab] = useState<'design' | 'content'>('design');
-  const [zoom, setZoom] = useState(0.75);
+  const [zoom, setZoom] = useState(0.72);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [enhancingSummary, setEnhancingSummary] = useState(false);
-  const [pageCount, setPageCount] = useState(1);
+  const [pageSlices, setPageSlices] = useState<ResumePageSlice[]>(() => [createFullSlice(resume)]);
+
   const isClient = useSyncExternalStore(
-    () => () => { },
+    () => () => {},
     () => true,
     () => false
   );
 
-  // Undo / Redo state stacks
+  // Undo / Redo stacks
   const [historyPast, setHistoryPast] = useState<ResumeData[]>([]);
   const [historyFuture, setHistoryFuture] = useState<ResumeData[]>([]);
-
-  const previewRef = useRef<HTMLDivElement | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Dynamically compute real A4 sheet count from rendered scrollHeight asynchronously
-  const measurePages = useCallback(() => {
-    const el = document.getElementById('samarth-a4-canvas');
-    if (!el) return;
-    const h = el.scrollHeight;
-    setPageCount(Math.max(1, Math.ceil(h / A4_PAGE_HEIGHT_PX)));
-  }, []);
+  // Measure real block heights offscreen and split cleanly across discrete physical pages
+  const recomputePages = useCallback(() => {
+    const stage = document.getElementById('samarth-measure-stage');
+    if (!stage || stage.scrollHeight === 0) {
+      setPageSlices([createFullSlice(resume)]);
+      return;
+    }
+
+    const isTwoCol =
+      layoutConfig.template === 'nordic-sidebar' || layoutConfig.template === 'two-column-slate';
+    const sidebarKeys = new Set(['skills', 'education', 'certifications']);
+
+    const headerEl = stage.querySelector('[data-rc-header="true"]') as HTMLElement | null;
+    const headerHeight = headerEl ? headerEl.offsetHeight + 18 : 96;
+
+    const blocks = Array.from(stage.querySelectorAll('[data-rc-block]')) as HTMLElement[];
+    if (blocks.length === 0) {
+      setPageSlices([createFullSlice(resume)]);
+      return;
+    }
+
+    const pages: ResumePageSlice[] = [createEmptySlice(true)];
+    let currentY = isTwoCol ? 36 : headerHeight + 36;
+    const marginReserve = 36;
+
+    for (const block of blocks) {
+      const key = block.dataset.rcBlock || '';
+      const h = block.offsetHeight + 16;
+
+      // Sidebar sections stay anchored in column 1 of Page 1 for two-column formats
+      if (isTwoCol && sidebarKeys.has(key)) {
+        if (key === 'skills') pages[0].includeSkills = true;
+        if (key === 'education') pages[0].includeEducation = true;
+        if (key === 'certifications') pages[0].includeCertifications = true;
+        continue;
+      }
+
+      if (currentY + h > USABLE_HEIGHT_PX && currentY > marginReserve + 60) {
+        pages.push(createEmptySlice(false));
+        currentY = marginReserve;
+      }
+
+      const target = pages[pages.length - 1];
+      if (key === 'summary') target.includeSummary = true;
+      else if (key === 'skills') target.includeSkills = true;
+      else if (key === 'education') target.includeEducation = true;
+      else if (key === 'certifications') target.includeCertifications = true;
+      else if (key.startsWith('exp:')) target.experienceIds.push(key.slice(4));
+      else if (key.startsWith('proj:')) target.projectIds.push(key.slice(5));
+
+      currentY += h;
+    }
+
+    setPageSlices(pages);
+  }, [layoutConfig.template, resume]);
 
   useEffect(() => {
-    const timer = setTimeout(measurePages, 80);
-    const el = document.getElementById('samarth-a4-canvas');
-    if (!el || typeof ResizeObserver === 'undefined') {
+    const timer = setTimeout(recomputePages, 90);
+    const stage = document.getElementById('samarth-measure-stage');
+    if (!stage || typeof ResizeObserver === 'undefined') {
       return () => clearTimeout(timer);
     }
-    const observer = new ResizeObserver(() => measurePages());
-    observer.observe(el);
+    const observer = new ResizeObserver(() => recomputePages());
+    observer.observe(stage);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [resume, layoutConfig, measurePages]);
+  }, [resume, layoutConfig, recomputePages]);
 
   function pushEdit(next: ResumeData) {
     setHistoryPast((prev) => [...prev.slice(-24), resume]);
@@ -234,7 +306,7 @@ export default function ResumeStudio({
           },
         });
         onChangeLayout({ ...layoutConfig, showPhoto: true });
-        toast.success('Photo uploaded securely to private storage.');
+        toast.success('Photo uploaded.');
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Photo upload failed.');
       }
@@ -244,7 +316,7 @@ export default function ResumeStudio({
 
   async function handleEnhanceSummary() {
     if (!activeJd?.rawText && !activeJd?.structured) {
-      toast.message('Provide a Job Description in JD Match Studio to target your summary.');
+      toast.message('Open Compare Role first to target your summary for a role.');
       return;
     }
     setEnhancingSummary(true);
@@ -261,7 +333,7 @@ export default function ResumeStudio({
       const json = await res.json();
       if (!res.ok) throw new Error(json.message);
       pushEdit({ ...resume, summary: json.data.summary });
-      toast.success('Summary tailored cleanly.');
+      toast.success('Summary refined.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not enhance summary.');
     } finally {
@@ -269,9 +341,9 @@ export default function ResumeStudio({
     }
   }
 
-  async function handleDownloadMultiPagePdf() {
-    const node = document.getElementById('samarth-a4-canvas');
-    if (!node) return;
+  async function handleDownloadDiscretePdf() {
+    const sheetNodes = Array.from(document.querySelectorAll('.samarth-page-sheet')) as HTMLElement[];
+    if (sheetNodes.length === 0) return;
     setExportingPdf(true);
 
     try {
@@ -280,53 +352,35 @@ export default function ResumeStudio({
         import('jspdf'),
       ]);
 
-      const canvas = await html2canvas(node, {
-        scale: 2,
-        backgroundColor: '#ffffff',
-        useCORS: true,
-        logging: false,
-        onclone: (doc) => {
-          const wrapper = doc.getElementById('samarth-zoom-wrapper');
-          if (wrapper) {
-            wrapper.style.transform = 'none';
-            wrapper.style.height = 'auto';
-          }
-          doc.querySelectorAll('.rc-page-guide').forEach((el) => {
-            (el as HTMLElement).style.display = 'none';
-          });
-        },
-      });
-
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
         format: 'a4',
       });
 
-      const pageWidthMm = 210;
-      const pageHeightMm = 297;
-      const imgWidthMm = pageWidthMm;
-      const imgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
-      const imgData = canvas.toDataURL('image/png');
+      for (let i = 0; i < sheetNodes.length; i++) {
+        const sheet = sheetNodes[i];
+        const canvas = await html2canvas(sheet, {
+          scale: 2,
+          backgroundColor: '#ffffff',
+          useCORS: true,
+          logging: false,
+          onclone: (doc) => {
+            doc.querySelectorAll('.samarth-zoom-shell').forEach((el) => {
+              (el as HTMLElement).style.transform = 'none';
+            });
+          },
+        });
 
-      let heightLeft = imgHeightMm;
-      let positionY = 0;
-
-      pdf.addImage(imgData, 'PNG', 0, positionY, imgWidthMm, imgHeightMm);
-      heightLeft -= pageHeightMm;
-
-      while (heightLeft > 2) {
-        positionY -= pageHeightMm;
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 0, positionY, imgWidthMm, imgHeightMm);
-        heightLeft -= pageHeightMm;
+        if (i > 0) pdf.addPage();
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 210, 297);
       }
 
       const safeName = (resume.personal.fullName || 'Samarth_Resume')
         .replace(/[^a-z0-9_-]+/gi, '_')
         .replace(/^_+|_+$/g, '');
       pdf.save(`${safeName || 'Samarth_Resume'}.pdf`);
-      toast.success(`Exported ${Math.max(1, Math.ceil(imgHeightMm / pageHeightMm))}-page A4 PDF.`);
+      toast.success(`Exported ${sheetNodes.length}-page PDF.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'PDF export failed.');
     } finally {
@@ -335,21 +389,39 @@ export default function ResumeStudio({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <PreparingLoader
         visible={enhancingSummary}
         title="Refining Summary Phrasing"
         stages={['Highlighting outcomes from your history...', 'Aligning wording with role requirements...']}
       />
 
+      {/* Offscreen Measurement Stage for Exact Page Separation */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: '-99999px',
+          top: 0,
+          pointerEvents: 'none',
+          opacity: 0,
+        }}
+      >
+        <A4Templates
+          resume={resume}
+          layout={layoutConfig}
+          elementId="samarth-measure-stage"
+        />
+      </div>
+
       {/* Studio Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
           <h2 className="text-2xl font-light tracking-[-0.025em] text-[var(--rc-text)]">
-            Resume Studio
+            Sharpen
           </h2>
           <span className="text-[11px] font-mono text-[var(--rc-text-subtle)]">
-            {pageCount} {pageCount === 1 ? 'Page' : 'Pages'}
+            {pageSlices.length} {pageSlices.length === 1 ? 'Page' : 'Pages'}
           </span>
         </div>
 
@@ -378,7 +450,7 @@ export default function ResumeStudio({
             variant="secondary"
             loading={savingMaster}
             icon={<Save className="w-3.5 h-3.5" />}
-            onClick={() => onSaveToMaster(resume, 'manual_edit', 'Saved from Resume Studio')}
+            onClick={() => onSaveToMaster(resume, 'manual_edit', 'Saved from Sharpen')}
           >
             Save
           </Button>
@@ -397,43 +469,44 @@ export default function ResumeStudio({
             variant="primary"
             loading={exportingPdf}
             icon={<Download className="w-3.5 h-3.5" />}
-            onClick={handleDownloadMultiPagePdf}
+            onClick={handleDownloadDiscretePdf}
           >
             Download PDF
           </Button>
         </div>
       </div>
 
-      {/* Main Split Studio */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Split Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Controls */}
         <Panel className="xl:col-span-4 p-4 space-y-4">
           <div className="grid grid-cols-2 p-1 rounded-[9px] bg-[var(--rc-bg)] border border-[var(--rc-border)]">
             <button
               type="button"
               onClick={() => setEditorTab('design')}
-              className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${editorTab === 'design'
-                ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
-                : 'text-[var(--rc-text-muted)]'
-                }`}
+              className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${
+                editorTab === 'design'
+                  ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
+                  : 'text-[var(--rc-text-muted)]'
+              }`}
             >
-              Templates &amp; Layout
+              Design
             </button>
             <button
               type="button"
               onClick={() => setEditorTab('content')}
-              className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${editorTab === 'content'
-                ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
-                : 'text-[var(--rc-text-muted)]'
-                }`}
+              className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${
+                editorTab === 'content'
+                  ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
+                  : 'text-[var(--rc-text-muted)]'
+              }`}
             >
-              Quick Edit Content
+              Quick Edit
             </button>
           </div>
 
           {editorTab === 'design' ? (
             <div className="space-y-5 max-h-[75vh] overflow-y-auto pr-1">
-              {/* 8 A4 Templates Picker */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-[var(--rc-text)]">
                   Formats ({RESUME_TEMPLATE_META.length})
@@ -446,10 +519,11 @@ export default function ResumeStudio({
                         key={tpl.id}
                         type="button"
                         onClick={() => onChangeLayout({ ...layoutConfig, template: tpl.id })}
-                        className={`text-left p-2.5 rounded-[9px] border transition-colors ${active
-                          ? 'border-[var(--rc-accent)] bg-[var(--rc-accent-soft)]'
-                          : 'border-[var(--rc-border)] bg-[var(--rc-bg)] hover:border-[var(--rc-border-strong)]'
-                          }`}
+                        className={`text-left p-2.5 rounded-[9px] border transition-colors ${
+                          active
+                            ? 'border-[var(--rc-accent)] bg-[var(--rc-accent-soft)]'
+                            : 'border-[var(--rc-border)] bg-[var(--rc-bg)] hover:border-[var(--rc-border-strong)]'
+                        }`}
                       >
                         <div className="text-xs font-semibold text-[var(--rc-text)]">{tpl.name}</div>
                         <div className="text-[10px] text-[var(--rc-text-muted)] leading-snug mt-0.5">
@@ -461,7 +535,6 @@ export default function ResumeStudio({
                 </div>
               </div>
 
-              {/* Accent Swatches */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-[var(--rc-text)]">Accent Palette</div>
                 <div className="flex flex-wrap gap-2">
@@ -474,10 +547,11 @@ export default function ResumeStudio({
                         type="button"
                         title={swatch.name}
                         onClick={() => onChangeLayout({ ...layoutConfig, accent: accentKey })}
-                        className={`h-7 px-2.5 rounded-full border text-[11px] flex items-center gap-1.5 ${selected
-                          ? 'border-[var(--rc-text)] font-semibold'
-                          : 'border-[var(--rc-border)] text-[var(--rc-text-muted)]'
-                          }`}
+                        className={`h-7 px-2.5 rounded-full border text-[11px] flex items-center gap-1.5 ${
+                          selected
+                            ? 'border-[var(--rc-text)] font-semibold'
+                            : 'border-[var(--rc-border)] text-[var(--rc-text-muted)]'
+                        }`}
                       >
                         <span
                           className="w-2.5 h-2.5 rounded-full"
@@ -490,11 +564,10 @@ export default function ResumeStudio({
                 </div>
               </div>
 
-              {/* Density & Typography Scale */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-[var(--rc-text-muted)] mb-1">
-                    Spacing Density
+                    Spacing
                   </label>
                   <select
                     value={layoutConfig.density}
@@ -513,7 +586,7 @@ export default function ResumeStudio({
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[var(--rc-text-muted)] mb-1">
-                    Font Scale ({Math.round(layoutConfig.fontScale * 100)}%)
+                    Scale ({Math.round(layoutConfig.fontScale * 100)}%)
                   </label>
                   <input
                     type="range"
@@ -529,10 +602,9 @@ export default function ResumeStudio({
                 </div>
               </div>
 
-              {/* Photo Controls */}
               <div className="p-3 rounded-[10px] border border-[var(--rc-border)] bg-[var(--rc-bg)] space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--rc-text)]">Include Profile Photo</span>
+                  <span className="font-medium text-[var(--rc-text)]">Include Photo</span>
                   <input
                     type="checkbox"
                     checked={layoutConfig.showPhoto}
@@ -554,9 +626,9 @@ export default function ResumeStudio({
                     }}
                     className="h-8 px-2 rounded-[7px] border border-[var(--rc-border-strong)] bg-[var(--rc-surface)] text-xs"
                   >
-                    <option value="circle">Circle Frame</option>
-                    <option value="rounded">Rounded Square</option>
-                    <option value="square">Sharp Square</option>
+                    <option value="circle">Circle</option>
+                    <option value="rounded">Rounded</option>
+                    <option value="square">Square</option>
                   </select>
 
                   <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[7px] border border-[var(--rc-border-strong)] bg-[var(--rc-surface)] text-[11px] cursor-pointer">
@@ -571,10 +643,9 @@ export default function ResumeStudio({
                 </div>
               </div>
 
-              {/* Drag-and-Drop Section Ordering */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-[var(--rc-text)]">
-                  Drag to Reorder / Hide Sections
+                  Reorder Sections
                 </div>
                 <DndContext
                   sensors={sensors}
@@ -631,7 +702,7 @@ export default function ResumeStudio({
                       personal: { ...resume.personal, jobTitle: e.target.value },
                     })
                   }
-                  placeholder="Headline / Target Role"
+                  placeholder="Title"
                   className="h-9 px-3 rounded-[8px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg)]"
                 />
               </div>
@@ -656,7 +727,7 @@ export default function ResumeStudio({
               </div>
 
               <div className="space-y-3">
-                <div className="font-medium text-[var(--rc-text-muted)]">Experience Bullets</div>
+                <div className="font-medium text-[var(--rc-text-muted)]">Experience</div>
                 {resume.experiences.map((exp, idx) => (
                   <div
                     key={exp.id}
@@ -682,11 +753,11 @@ export default function ResumeStudio({
           )}
         </Panel>
 
-        {/* Right Live A4 Preview Stage */}
+        {/* Right Discrete Separated Physical Page Desk */}
         <div className="xl:col-span-8 space-y-3">
           <div className="flex items-center justify-between px-3 py-2 rounded-[10px] border border-[var(--rc-border)] bg-[var(--rc-surface)]/80 text-xs">
             <span className="text-[var(--rc-text-muted)]">
-              Document Preview · {pageCount} {pageCount === 1 ? 'Page' : 'Pages'}
+              Separate Pages · {pageSlices.length} {pageSlices.length === 1 ? 'Sheet' : 'Sheets'}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -711,61 +782,60 @@ export default function ResumeStudio({
             </div>
           </div>
 
-          <div
-            ref={previewRef}
-            className="overflow-auto rounded-[14px] border border-[var(--rc-border)] bg-[var(--rc-bg-subtle)] p-4 sm:p-6 flex justify-center min-h-[70vh]"
-          >
-            <div
-              id="samarth-zoom-wrapper"
-              style={{
-                transform: `scale(${zoom})`,
-                transformOrigin: 'top center',
-                height: `${pageCount * A4_PAGE_HEIGHT_PX * zoom}px`,
-              }}
-            >
-              <div className="relative shadow-2xl">
-                <A4Templates
-                  resume={resume}
-                  layout={layoutConfig}
-                  elementId="samarth-a4-canvas"
-                />
-
-                {/* Visual A4 Page-Break Guides (Hidden during Print & PDF export) */}
-                {Array.from({ length: Math.max(0, pageCount - 1) }).map((_, i) => (
+          <div className="overflow-auto rounded-[16px] border border-[var(--rc-border)] bg-[var(--rc-bg-subtle)]/75 p-5 sm:p-8 flex flex-col items-center gap-8 min-h-[72vh]">
+            {pageSlices.map((slice, idx) => (
+              <div key={idx} className="flex flex-col items-center gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[var(--rc-text-subtle)]">
+                  Page {idx + 1} of {pageSlices.length}
+                </span>
+                <div
+                  style={{
+                    width: `calc(210mm * ${zoom})`,
+                    height: `${PAGE_HEIGHT_PX * zoom}px`,
+                    position: 'relative',
+                  }}
+                >
                   <div
-                    key={i}
-                    className="rc-page-guide pointer-events-none absolute left-0 right-0 flex items-center justify-between px-4"
+                    className="samarth-zoom-shell"
                     style={{
-                      top: `${(i + 1) * A4_PAGE_HEIGHT_PX}px`,
-                      borderTop: '2px dashed #6366f1',
+                      transform: `scale(${zoom})`,
+                      transformOrigin: 'top left',
+                      width: '210mm',
                     }}
                   >
-                    <span
-                      style={{
-                        backgroundColor: '#6366f1',
-                        color: '#ffffff',
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        transform: 'translateY(-50%)',
-                      }}
-                    >
-                      Page {i + 1} Break · Page {i + 2} Starts
-                    </span>
+                    <A4Templates
+                      resume={resume}
+                      layout={layoutConfig}
+                      slice={slice}
+                      fixedHeight
+                      className="samarth-page-sheet shadow-2xl"
+                      elementId={idx === 0 ? 'samarth-a4-canvas' : `samarth-a4-canvas-${idx}`}
+                    />
                   </div>
-                ))}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Isolated Dedicated Print Portal mounted cleanly directly under <body> */}
+      {/* Isolated Print Portal rendering each discrete page with explicit page break */}
       {isClient &&
         document.getElementById('samarth-print-portal') &&
         createPortal(
-          <A4Templates resume={resume} layout={layoutConfig} elementId="samarth-print-sheet" />,
+          <>
+            {pageSlices.map((slice, idx) => (
+              <A4Templates
+                key={`print-${idx}`}
+                resume={resume}
+                layout={layoutConfig}
+                slice={slice}
+                fixedHeight
+                className="samarth-print-page"
+                elementId={`samarth-print-sheet-${idx}`}
+              />
+            ))}
+          </>,
           document.getElementById('samarth-print-portal')!
         )}
     </div>

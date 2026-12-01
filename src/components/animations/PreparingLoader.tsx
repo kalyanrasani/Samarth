@@ -11,7 +11,7 @@ interface PreparingLoaderProps {
 }
 
 const DEFAULT_RECIPE_STAGES = [
-  'Gathering ingredients — reading your Master Resume details...',
+  'Gathering ingredients — reading your Capabilities...',
   'Prepping the criteria — mapping key requirements cleanly...',
   'Simmering skill alignment & domain relevance...',
   'Refining achievement phrasing with outcomes...',
@@ -19,8 +19,8 @@ const DEFAULT_RECIPE_STAGES = [
 ];
 
 const CAREER_TIPS = [
-  'Tip: Keep a single Master Resume and tailor a fresh copy for each job posting.',
-  'Tip: Quantified results (time saved, scale handled, revenue impact) boost recruiter clarity.',
+  'Tip: Keep one unified Capabilities profile and tailor cleanly for each role.',
+  'Tip: Quantified results (time saved, scale handled, revenue impact) sharpen recruiter clarity.',
   'Tip: Mirror exact domain terminology from the job description where genuinely accurate.',
   'Tip: Track every interview round right after it ends while questions are fresh.',
 ];

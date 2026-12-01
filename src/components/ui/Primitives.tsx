@@ -51,17 +51,17 @@ export function Button({
       type={type}
       whileTap={isDisabled || reduceMotion ? undefined : { scale: 0.97 }}
       disabled={isDisabled}
-      className={`inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rc-ring)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer select-none ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      className={`inline-flex flex-row items-center justify-center whitespace-nowrap shrink-0 font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rc-ring)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer select-none ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
       {...(props as React.ComponentPropsWithoutRef<typeof motion.button>)}
     >
       {loading ? (
         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
       ) : success ? (
         <Check className="w-3.5 h-3.5 text-[var(--rc-success)] shrink-0" />
-      ) : (
-        icon
-      )}
-      <span>{children}</span>
+      ) : icon ? (
+        <span className="inline-flex items-center shrink-0">{icon}</span>
+      ) : null}
+      <span className="whitespace-nowrap">{children}</span>
     </motion.button>
   );
 }

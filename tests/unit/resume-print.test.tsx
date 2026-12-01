@@ -56,4 +56,38 @@ describe('A4 Printable Resume Templates & Branding Hygiene', () => {
     );
     expect(screen.queryByAltText('Alex Rivera')).toBeNull();
   });
+
+  it('renders discrete page slices independently for separated multi-page layouts', () => {
+    const page1 = {
+      includeHeader: true,
+      includeSummary: true,
+      includeSkills: true,
+      experienceIds: [sampleResume.experiences[0].id],
+      projectIds: [],
+      includeEducation: false,
+      includeCertifications: false,
+    };
+    const page2 = {
+      includeHeader: false,
+      includeSummary: false,
+      includeSkills: false,
+      experienceIds: [sampleResume.experiences[1].id],
+      projectIds: [sampleResume.projects[0].id],
+      includeEducation: true,
+      includeCertifications: true,
+    };
+
+    const { container: p1 } = render(
+      <A4Templates resume={sampleResume} layout={DEFAULT_CLIENT_LAYOUT} slice={page1} fixedHeight />
+    );
+    const { container: p2 } = render(
+      <A4Templates resume={sampleResume} layout={DEFAULT_CLIENT_LAYOUT} slice={page2} fixedHeight />
+    );
+
+    expect(p1.textContent).toContain('Apex Cloud Solutions');
+    expect(p1.textContent).not.toContain('Vanguard Interactive Labs');
+    expect(p2.textContent).toContain('Vanguard Interactive Labs');
+    expect(p2.textContent).toContain('Experience (Continued)');
+    expect(p2.textContent).not.toContain('Alex Rivera');
+  });
 });

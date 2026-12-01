@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -15,13 +15,54 @@ import {
 function ResetPasswordContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const isUpdateMode = searchParams.get('mode') === 'update';
+  const [isUpdateMode, setIsUpdateMode] = useState(
+    searchParams.get('mode') === 'update'
+  );
 
   const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    const err = searchParams.get('error');
+    if (err) toast.error(err);
+
+    if (!isSupabaseBrowserConfigured()) return;
+    const supabase = createSupabaseBrowserClient();
+
+    // Support direct ?code= or ?token_hash=&type=recovery or #access_token= landing here
+    const code = searchParams.get('code');
+    if (code) {
+      supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
+        if (!error) setIsUpdateMode(true);
+        else toast.error('Reset link expired or opened in another browser. Request a fresh link.');
+      });
+    }
+
+    const tokenHash = searchParams.get('token_hash');
+    const type = searchParams.get('type');
+    if (tokenHash && type === 'recovery') {
+      supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' }).then(({ error }) => {
+        if (!error) setIsUpdateMode(true);
+        else toast.error('Reset link expired. Request a new one.');
+      });
+    }
+
+    if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+      setTimeout(() => setIsUpdateMode(true), 0);
+    }
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsUpdateMode(true);
+      }
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [searchParams]);
 
   async function handleRequestReset(e: React.FormEvent) {
     e.preventDefault();
@@ -33,8 +74,10 @@ function ResetPasswordContent() {
     setLoading(true);
     try {
       const supabase = createSupabaseBrowserClient();
+      // Mark recovery intent locally so exact /auth/callback match routes back to password update
+      document.cookie = 'samarth_auth_intent=recovery; path=/; max-age=3600; SameSite=Lax';
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password?mode=update`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       });
       if (error) {
         toast.error(error.message);
@@ -66,7 +109,8 @@ function ResetPasswordContent() {
         toast.error(error.message);
         return;
       }
-      toast.success('Password updated. Active sessions refreshed cleanly.');
+      document.cookie = 'samarth_auth_intent=; path=/; max-age=0';
+      toast.success('Password updated cleanly.');
       router.push('/workspace');
       router.refresh();
     } finally {
@@ -76,10 +120,7 @@ function ResetPasswordContent() {
 
   if (isUpdateMode) {
     return (
-      <AuthShell
-        title="Set a new password"
-        subtitle="Update your Samarth password and secure your session."
-      >
+      <AuthShell title="Set a new password" subtitle="Choose a strong new password for Samarth.">
         <form onSubmit={handleUpdatePassword} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[var(--rc-text-muted)] mb-1.5">
@@ -122,14 +163,14 @@ function ResetPasswordContent() {
 
   return (
     <AuthShell
-      title="Reset your password"
-      subtitle="Enter your account email and we will send a secure recovery link."
+      title="Reset password"
+      subtitle="Enter your account email and open the reset link in this same browser."
     >
       {sent ? (
         <div className="space-y-4 text-xs text-[var(--rc-text-muted)]">
           <p className="leading-relaxed">
             If an account exists for <strong className="text-[var(--rc-text)]">{email}</strong>,
-            you will receive recovery instructions shortly.
+            you will receive reset instructions shortly.
           </p>
           <Link href="/login" className="block">
             <Button variant="secondary" className="w-full h-10">

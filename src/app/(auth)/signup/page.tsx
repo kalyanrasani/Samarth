@@ -17,12 +17,13 @@ export default function SignupPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [created, setCreated] = useState(false);
 
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
     if (!isSupabaseBrowserConfigured()) {
-      toast.error('Configure Supabase environment variables first.');
+      toast.error('Authentication setup is pending.');
       return;
     }
     if (password.length < 10) {
@@ -37,11 +38,12 @@ export default function SignupPage() {
     setLoading(true);
     try {
       const supabase = createSupabaseBrowserClient();
+      // Exact /auth/callback match (zero query params) avoids strict redirect allowlist rejection
       const { error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/workspace`,
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
           data: { full_name: fullName.trim() },
         },
       });
@@ -50,35 +52,62 @@ export default function SignupPage() {
         return;
       }
       setCreated(true);
-      toast.success('Account created! Please verify your email address.');
+      toast.success('Verification email sent.');
     } finally {
       setLoading(false);
     }
   }
 
+  async function handleResend() {
+    if (!email.trim()) return;
+    setResending(true);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      });
+      if (error) throw error;
+      toast.success('Fresh confirmation email sent.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not resend email.');
+    } finally {
+      setResending(false);
+    }
+  }
+
   return (
-    <AuthShell
-      title="Create account"
-      subtitle="Start with your Samarth workspace."
-    >
+    <AuthShell title="Create account" subtitle="Start with your Samarth workspace.">
       {created ? (
         <div className="space-y-4">
           <div className="rounded-[10px] border border-[var(--rc-success)]/30 bg-[var(--rc-success-soft)] p-4 text-sm space-y-2">
             <div className="flex items-center gap-2 font-medium text-[var(--rc-text)]">
               <CheckCircle2 className="w-4 h-4 text-[var(--rc-success)]" />
-              Verify your email
+              Confirm your email
             </div>
             <p className="text-xs text-[var(--rc-text-muted)] leading-relaxed">
-              We dispatched a verification link to{' '}
-              <span className="font-medium text-[var(--rc-text)]">{email}</span>. Click it to
-              unlock your workspace.
+              We sent a confirmation link to{' '}
+              <span className="font-medium text-[var(--rc-text)]">{email}</span>. Open the link in
+              this browser to enter your workspace directly.
             </p>
           </div>
-          <Link href="/login" className="block">
-            <Button variant="secondary" className="w-full h-10">
-              Back to Sign In
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1 h-10"
+              loading={resending}
+              onClick={handleResend}
+            >
+              Resend Email
             </Button>
-          </Link>
+            <Link href="/login" className="flex-1">
+              <Button variant="primary" className="w-full h-10">
+                Sign In
+              </Button>
+            </Link>
+          </div>
         </div>
       ) : (
         <form onSubmit={handleSignup} className="space-y-4">
@@ -101,7 +130,7 @@ export default function SignupPage() {
 
           <div>
             <label className="block text-xs font-medium text-[var(--rc-text-muted)] mb-1.5">
-              Work or Personal Email
+              Email Address
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-[var(--rc-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -158,7 +187,7 @@ export default function SignupPage() {
       )}
 
       <p className="mt-6 text-center text-xs text-[var(--rc-text-muted)]">
-        Already have a workspace?{' '}
+        Already have an account?{' '}
         <Link href="/login" className="font-medium text-[var(--rc-accent)] hover:underline">
           Sign in
         </Link>

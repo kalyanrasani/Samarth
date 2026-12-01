@@ -669,7 +669,7 @@ export default function PrivacyCenter({
           Permanently Delete Account
         </h3>
         <p className="text-xs text-[var(--rc-text-muted)] mt-1 leading-relaxed">
-          Irreversibly erases your Master Resume, version history, tracked applications, interview rounds, wrapped encryption keys, stored files, and account login.
+          Irreversibly removes your Capabilities profile, snapshots, tracked applications, interview rounds, stored files, and account login.
         </p>
         <div className="mt-4 flex flex-col sm:flex-row gap-3">
           <input

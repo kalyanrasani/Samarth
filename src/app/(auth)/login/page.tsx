@@ -32,9 +32,26 @@ function LoginFormContent() {
     if (errParam) {
       toast.error(errParam);
     }
+    const verifiedParam = searchParams.get('verified');
+    if (verifiedParam === '1') {
+      toast.success('Email confirmed — sign in to continue.');
+    }
 
     if (!isSupabaseBrowserConfigured()) return;
     const supabase = createSupabaseBrowserClient();
+
+    // Guard against recovery hash/event arriving at /login
+    if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+      router.replace(`/reset-password?mode=update${window.location.hash}`);
+      return;
+    }
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        router.replace('/reset-password?mode=update');
+      }
+    });
+
     supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (user && user.email_confirmed_at) {
         const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -45,7 +62,11 @@ function LoginFormContent() {
         }
       }
     });
-  }, [searchParams]);
+
+    return () => {
+      authSub.subscription.unsubscribe();
+    };
+  }, [searchParams, router]);
 
   const rawNext = searchParams.get('next');
   const safeNext =
@@ -54,7 +75,7 @@ function LoginFormContent() {
   async function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault();
     if (!isSupabaseBrowserConfigured()) {
-      toast.error('Configure Supabase environment variables first.');
+      toast.error('Authentication setup is pending.');
       return;
     }
 
@@ -106,14 +127,14 @@ function LoginFormContent() {
   async function handleMagicLink(e: React.FormEvent) {
     e.preventDefault();
     if (!isSupabaseBrowserConfigured()) {
-      toast.error('Configure Supabase environment variables first.');
+      toast.error('Authentication setup is pending.');
       return;
     }
 
     setLoading(true);
     try {
       const supabase = createSupabaseBrowserClient();
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+      const redirectTo = `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: { emailRedirectTo: redirectTo },
@@ -183,14 +204,14 @@ function LoginFormContent() {
 
   async function handleGoogleOAuth() {
     if (!isSupabaseBrowserConfigured()) {
-      toast.error('Configure Supabase environment variables first.');
+      toast.error('Authentication setup is pending.');
       return;
     }
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
   }
