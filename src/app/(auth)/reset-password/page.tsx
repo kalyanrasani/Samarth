@@ -11,6 +11,7 @@ import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
 } from '@/lib/supabase/client';
+import { markBrowserEphemeralSession } from '@/lib/supabase/cookie-options';
 
 function ResetPasswordContent() {
   const searchParams = useSearchParams();
@@ -51,6 +52,7 @@ function ResetPasswordContent() {
       }
 
       setHasRecoverySession(true);
+      markBrowserEphemeralSession();
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
         const { data: factors } = await supabase.auth.mfa.listFactors();

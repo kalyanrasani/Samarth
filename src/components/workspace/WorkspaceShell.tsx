@@ -31,6 +31,7 @@ import CareerAnalytics from '@/components/workspace/CareerAnalytics';
 import PrivacyCenter from '@/components/workspace/PrivacyCenter';
 import { useTheme } from '@/components/ui/Providers';
 import { createSupabaseBrowserClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
+import { clearBrowserEphemeralSession } from '@/lib/supabase/cookie-options';
 import { emptyResume } from '@/lib/parser';
 import {
   buildFallbackStructuredJd,
@@ -433,6 +434,7 @@ export default function WorkspaceShell() {
   }
 
   async function handleSignOut() {
+    clearBrowserEphemeralSession();
     if (isSupabaseBrowserConfigured()) {
       const supabase = createSupabaseBrowserClient();
       await supabase.auth.signOut();
@@ -689,6 +691,18 @@ export default function WorkspaceShell() {
                 onRestoreVersion={handleRestoreVersion}
                 onLaunchGuidedFlow={() => setShowOnboarding(true)}
                 onOpenSharpen={() => setActiveTab('sharpen')}
+                onCreateNewResume={() => {
+                  setTailoredResume({
+                    ...capabilities,
+                    personal: { ...capabilities.personal },
+                    experiences: capabilities.experiences.map((e) => ({
+                      ...e,
+                      bullets: [...e.bullets],
+                    })),
+                  });
+                  setActiveTab('sharpen');
+                  toast.success('Opened a fresh resume draft in Sharpen.');
+                }}
                 onOpenCompare={() => setActiveTab('compare')}
               />
             )}
@@ -712,6 +726,7 @@ export default function WorkspaceShell() {
             {activeTab === 'sharpen' && (
               <ResumeStudio
                 resume={tailoredResume}
+                masterResume={capabilities}
                 layoutConfig={layoutConfig}
                 activeJd={activeJd}
                 savingMaster={savingCapabilities}

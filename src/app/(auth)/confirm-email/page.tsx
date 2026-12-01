@@ -12,6 +12,7 @@ import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
 } from '@/lib/supabase/client';
+import { markBrowserEphemeralSession } from '@/lib/supabase/cookie-options';
 
 function ConfirmEmailContent() {
   const searchParams = useSearchParams();
@@ -77,6 +78,8 @@ function ConfirmEmailContent() {
         }
       }
 
+      markBrowserEphemeralSession();
+
       if (otpType === 'recovery') {
         router.replace('/reset-password?mode=update');
         return;
@@ -122,6 +125,7 @@ function ConfirmEmailContent() {
         toast.error('Invalid 2FA code.');
         return;
       }
+      markBrowserEphemeralSession();
       router.push('/workspace?confirmed=1');
       router.refresh();
     } finally {

@@ -54,6 +54,7 @@ interface CapabilitiesHubProps {
   onRestoreVersion: (versionId: string) => Promise<void>;
   onLaunchGuidedFlow: () => void;
   onOpenSharpen: () => void;
+  onCreateNewResume: () => void;
   onOpenCompare: () => void;
 }
 
@@ -69,6 +70,7 @@ export default function CapabilitiesHub({
   onRestoreVersion,
   onLaunchGuidedFlow,
   onOpenSharpen,
+  onCreateNewResume,
   onOpenCompare,
 }: CapabilitiesHubProps) {
   const [viewMode, setViewMode] = useState<'portfolio' | 'resume' | 'edit'>('portfolio');
@@ -108,10 +110,54 @@ export default function CapabilitiesHub({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Could not import resume.');
-      const imported: ResumeData = json.data.resume;
-      onChangeResume(imported);
-      await onPersistCapabilities(imported, 'upload_import', `Imported from ${file.name}`);
-      toast.success('Capabilities updated from document.');
+      const extracted: ResumeData = json.data.resume;
+
+      // Craft a fresh summary & organized capabilities from the imported resume
+      let crafted = extracted;
+      try {
+        const synthRes = await fetch('/api/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'synthesize_capabilities',
+            payload: {
+              fullName: extracted.personal.fullName || resume.personal.fullName || 'Candidate',
+              jobTitle: extracted.personal.jobTitle || '',
+              email: extracted.personal.email || resume.personal.email || '',
+              phone: extracted.personal.phone || '',
+              location: extracted.personal.location || '',
+              linkedin: extracted.personal.linkedin || '',
+              github: extracted.personal.github || '',
+              website: extracted.personal.website || '',
+              casualRoles: extracted.experiences.map((exp) => ({
+                company: exp.company,
+                role: exp.role,
+                location: exp.location,
+                startDate: exp.startDate,
+                endDate: exp.endDate,
+                current: exp.current,
+                casualDescription: exp.bullets.join('\n'),
+              })),
+              rawSkills: [
+                ...extracted.skills.technical,
+                ...extracted.skills.tools,
+                ...extracted.skills.soft,
+              ],
+              baseResume: extracted,
+            },
+          }),
+        });
+        const synthJson = await synthRes.json();
+        if (synthRes.ok && synthJson.data?.resume) {
+          crafted = synthJson.data.resume;
+        }
+      } catch {
+        // Keep extracted resume cleanly if enrichment fails
+      }
+
+      onChangeResume(crafted);
+      await onPersistCapabilities(crafted, 'upload_import', `Created Capabilities & Resume from ${file.name}`);
+      toast.success('Created fresh Capabilities & Resume from uploaded document.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Import failed.');
     } finally {
@@ -628,18 +674,28 @@ export default function CapabilitiesHub({
           transition={{ duration: 0.25 }}
           className="space-y-4"
         >
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-[var(--rc-text-muted)]">
-              Simple Resume View — switch to Sharpen to customize pages, formats, or download PDF.
+              Simple Resume View — switch to Sharpen to customize pages, formats, or start a new draft.
             </span>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={onOpenSharpen}
-              icon={<ArrowUpRight className="w-3.5 h-3.5" />}
-            >
-              Open in Sharpen
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onCreateNewResume}
+                icon={<Plus className="w-3.5 h-3.5" />}
+              >
+                Create New Resume
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={onOpenSharpen}
+                icon={<ArrowUpRight className="w-3.5 h-3.5" />}
+              >
+                Open in Sharpen
+              </Button>
+            </div>
           </div>
           <div className="overflow-auto rounded-[16px] border border-[var(--rc-border)] bg-[var(--rc-bg-subtle)] p-6 flex justify-center">
             <div className="shadow-2xl">

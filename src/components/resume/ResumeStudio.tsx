@@ -25,6 +25,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FilePlus2,
   GripVertical,
   Printer,
   Redo2,
@@ -135,6 +136,7 @@ function SortableSectionRow({
 
 interface ResumeStudioProps {
   resume: ResumeData;
+  masterResume?: ResumeData;
   layoutConfig: ResumeLayoutConfig;
   activeJd?: JobDescription | null;
   savingMaster: boolean;
@@ -149,6 +151,7 @@ interface ResumeStudioProps {
 
 export default function ResumeStudio({
   resume,
+  masterResume,
   layoutConfig,
   activeJd,
   savingMaster,
@@ -160,6 +163,7 @@ export default function ResumeStudio({
   const [zoom, setZoom] = useState(0.72);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [enhancingSummary, setEnhancingSummary] = useState(false);
+  const [showNewMenu, setShowNewMenu] = useState(false);
   const [pageSlices, setPageSlices] = useState<ResumePageSlice[]>(() => [createFullSlice(resume)]);
 
   const isClient = useSyncExternalStore(
@@ -431,6 +435,70 @@ export default function ResumeStudio({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<FilePlus2 className="w-3.5 h-3.5" />}
+              onClick={() => setShowNewMenu((v) => !v)}
+            >
+              New Resume
+            </Button>
+            {showNewMenu && (
+              <div className="absolute right-0 mt-1.5 w-52 rounded-[10px] border border-[var(--rc-border-strong)] bg-[var(--rc-surface)] shadow-xl p-1.5 z-30 space-y-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const source = masterResume || resume;
+                    pushEdit({
+                      ...source,
+                      personal: { ...source.personal },
+                      experiences: source.experiences.map((e) => ({ ...e, bullets: [...e.bullets] })),
+                      projects: source.projects.map((p) => ({ ...p, techStack: [...p.techStack], bullets: [...p.bullets] })),
+                    });
+                    setShowNewMenu(false);
+                    toast.success('Started a fresh draft from Capabilities.');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-[7px] hover:bg-[var(--rc-bg)] text-[var(--rc-text)] cursor-pointer"
+                >
+                  Fresh from Capabilities
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pushEdit({
+                      personal: {
+                        fullName: resume.personal.fullName,
+                        jobTitle: '',
+                        email: resume.personal.email,
+                        phone: resume.personal.phone,
+                        location: resume.personal.location,
+                        website: '',
+                        linkedin: '',
+                        github: '',
+                        photoUrl: '',
+                        showPhoto: false,
+                        photoShape: 'circle',
+                      },
+                      summary: '',
+                      skills: { technical: [], tools: [], soft: [], languages: [] },
+                      experiences: [],
+                      projects: [],
+                      education: [],
+                      certifications: [],
+                    });
+                    setEditorTab('content');
+                    setShowNewMenu(false);
+                    toast.message('Blank resume draft ready — add your sections on the left.');
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-[7px] hover:bg-[var(--rc-bg)] text-[var(--rc-text-muted)] cursor-pointer"
+                >
+                  Blank Sheet (Keep Contact)
+                </button>
+              </div>
+            )}
+          </div>
+
           <Button
             size="sm"
             variant="ghost"

@@ -28,7 +28,7 @@ export function handleApiError(scope: string, err: unknown): NextResponse {
   logServerError(scope, err);
 
   if (msg.startsWith('MISSING_API_KEY') || msg.startsWith('INVALID_API_KEY')) {
-    return NextResponse.json({ success: false, error: 'MISSING_API_KEY', message: 'AI service credentials require configuration.' }, { status: 401 });
+    return NextResponse.json({ success: false, error: 'SERVICE_UNAVAILABLE', message: 'Automated enhancement is temporarily unavailable; please retry or enter details manually.' }, { status: 503 });
   }
   if (msg.startsWith('RATE_LIMITED')) {
     return NextResponse.json({ success: false, error: 'RATE_LIMITED', message: msg }, { status: 429 });

@@ -144,14 +144,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await assertAiProcessingAllowed(
-      ctx.supabase,
-      ctx.userId,
-      Boolean(body.explicitConsentForLockedDoc)
-    );
-
     if (body.action === 'extract_resume') {
-      const resume = await aiExtractResumeJson(body.document, body.preservePhoto);
+      let allowExternal = true;
+      try {
+        await assertAiProcessingAllowed(
+          ctx.supabase,
+          ctx.userId,
+          Boolean(body.explicitConsentForLockedDoc)
+        );
+      } catch {
+        allowExternal = false;
+      }
+
+      const resume = await aiExtractResumeJson(
+        body.document,
+        body.preservePhoto,
+        allowExternal
+      );
       await Promise.all([
         recordAiUsage(ctx.supabase, ctx.userId, body.action, 'ok', Date.now() - startedAt),
         recordAuditEvent(ctx.supabase, ctx.userId, 'ai_extract_resume', 'resume_upload', undefined, {
@@ -160,6 +169,32 @@ export async function POST(req: NextRequest) {
       ]);
       return NextResponse.json({ success: true, data: { resume } });
     }
+
+    if (body.action === 'synthesize_capabilities') {
+      let allowExternal = true;
+      try {
+        await assertAiProcessingAllowed(
+          ctx.supabase,
+          ctx.userId,
+          Boolean(body.explicitConsentForLockedDoc)
+        );
+      } catch {
+        allowExternal = false;
+      }
+
+      const resume = await aiSynthesizeCapabilities(body.payload, allowExternal);
+      await Promise.all([
+        recordAiUsage(ctx.supabase, ctx.userId, body.action, 'ok', Date.now() - startedAt),
+        recordAuditEvent(ctx.supabase, ctx.userId, 'ai_synthesize_capabilities', 'master_resume'),
+      ]);
+      return NextResponse.json({ success: true, data: { resume } });
+    }
+
+    await assertAiProcessingAllowed(
+      ctx.supabase,
+      ctx.userId,
+      Boolean(body.explicitConsentForLockedDoc)
+    );
 
     if (body.action === 'ingest_and_analyze') {
       if (!body.resumeDocument && !body.currentResume) {
@@ -236,15 +271,6 @@ export async function POST(req: NextRequest) {
         recordAuditEvent(ctx.supabase, ctx.userId, 'ai_tailor_resume', 'tailored_resume'),
       ]);
       return NextResponse.json({ success: true, data: result });
-    }
-
-    if (body.action === 'synthesize_capabilities') {
-      const resume = await aiSynthesizeCapabilities(body.payload);
-      await Promise.all([
-        recordAiUsage(ctx.supabase, ctx.userId, body.action, 'ok', Date.now() - startedAt),
-        recordAuditEvent(ctx.supabase, ctx.userId, 'ai_synthesize_capabilities', 'master_resume'),
-      ]);
-      return NextResponse.json({ success: true, data: { resume } });
     }
 
     return NextResponse.json({ success: false, error: 'INVALID_ACTION', message: 'Unsupported action.' }, { status: 400 });

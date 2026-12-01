@@ -300,10 +300,16 @@ export default function CapabilitiesOnboarding({
       }
 
       if (gaps.length === 0) {
-        await onComplete(extracted, `Imported from ${file.name}`);
+        setMissingHints([]);
+        setStepQueue(['extras']);
+        setStep('extras');
+        toast.success('Got your resume details — review optional extras, then craft your fresh summary & resume.');
         return;
       }
 
+      if (!gaps.includes('extras')) {
+        gaps.push('extras');
+      }
       setMissingHints(hints);
       setStepQueue(gaps);
       setStep(gaps[0]);
@@ -847,7 +853,7 @@ export default function CapabilitiesOnboarding({
                   loading={synthesizing}
                   icon={<Sparkles className="w-4 h-4" />}
                 >
-                  Write Summary &amp; Save Capabilities
+                  Craft Summary &amp; Create Resume
                 </Button>
               </div>
             </motion.div>

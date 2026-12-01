@@ -11,6 +11,10 @@ import {
   createSupabaseBrowserClient,
   isSupabaseBrowserConfigured,
 } from '@/lib/supabase/client';
+import {
+  clearBrowserEphemeralSession,
+  markBrowserEphemeralSession,
+} from '@/lib/supabase/cookie-options';
 
 function LoginFormContent() {
   const router = useRouter();
@@ -31,6 +35,9 @@ function LoginFormContent() {
     const errParam = searchParams.get('error');
     if (errParam) {
       toast.error(errParam);
+    }
+    if (searchParams.get('session_expired') === '1') {
+      toast.message('Session closed — please sign in again.');
     }
     const verifiedParam = searchParams.get('verified');
     if (verifiedParam === '1') {
@@ -101,10 +108,13 @@ function LoginFormContent() {
 
       if (!data.user?.email_confirmed_at) {
         setNeedsVerify(true);
+        clearBrowserEphemeralSession();
         await supabase.auth.signOut();
         toast.error('Verify your email first to continue.');
         return;
       }
+
+      markBrowserEphemeralSession();
 
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
@@ -176,6 +186,7 @@ function LoginFormContent() {
         return;
       }
 
+      markBrowserEphemeralSession();
       toast.success('Two-factor verification complete.');
       router.push(safeNext);
       router.refresh();

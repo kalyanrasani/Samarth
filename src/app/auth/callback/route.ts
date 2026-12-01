@@ -5,14 +5,26 @@ import {
   isLikelyRecoverySession,
   sanitizeNextPath,
 } from '@/lib/supabase/auth-helpers';
+import {
+  SESSION_MARKER_COOKIE,
+  toSessionOnlyCookieOptions,
+} from '@/lib/supabase/cookie-options';
 
 function redirectWithCookies(
   targetUrl: string,
   cookiesToSet: Array<{ name: string; value: string; options: CookieOptions }>,
+  markEphemeral = false,
 ): NextResponse {
   const response = NextResponse.redirect(targetUrl);
   for (const { name, value, options } of cookiesToSet) {
-    response.cookies.set(name, value, options);
+    response.cookies.set(name, value, toSessionOnlyCookieOptions(options, value));
+  }
+  if (markEphemeral) {
+    response.cookies.set(SESSION_MARKER_COOKIE, '1', {
+      path: '/',
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+    });
   }
   response.cookies.set('samarth_auth_intent', '', { path: '/', maxAge: 0 });
   return response;
@@ -126,18 +138,18 @@ export async function GET(request: NextRequest) {
     nextPath.startsWith('/reset-password') ||
     isLikelyRecoverySession(activeUser, activeAccessToken, intentCookie)
   ) {
-    return redirectWithCookies(`${origin}/reset-password?mode=update`, cookiesToSet);
+    return redirectWithCookies(`${origin}/reset-password?mode=update`, cookiesToSet, true);
   }
 
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
-    return redirectWithCookies(`${origin}/login?mfa=required`, cookiesToSet);
+    return redirectWithCookies(`${origin}/login?mfa=required`, cookiesToSet, true);
   }
 
   if (otpType === 'signup' || intentCookie === 'signup') {
     const target = nextPath === '/workspace' ? '/workspace?confirmed=1' : nextPath;
-    return redirectWithCookies(`${origin}${target}`, cookiesToSet);
+    return redirectWithCookies(`${origin}${target}`, cookiesToSet, true);
   }
 
-  return redirectWithCookies(`${origin}${nextPath}`, cookiesToSet);
+  return redirectWithCookies(`${origin}${nextPath}`, cookiesToSet, true);
 }
