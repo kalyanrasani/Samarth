@@ -6,14 +6,23 @@
    - Creates `profiles`, `user_settings`, `consent_records`, `encrypted_data_keys`, `master_resumes`, `resume_versions`, `document_assets`, `job_applications`, `application_rounds`, `audit_logs`, `ai_usage_logs`.
    - Enables Row Level Security (`auth.uid() = user_id`), ownership immutability triggers, private Storage buckets (`samarth-avatars`, `samarth-documents`), and `purge_current_user_account()`.
 
-## 2. Supabase Auth Settings
+## 2. Supabase Auth & Email Settings
 - Under **Authentication -> Providers -> Email**:
   - Enable **Confirm email** (verification required before workspace entry).
 - Under **Authentication -> Multi-factor (MFA)**:
   - Enable **TOTP Authenticator Apps**.
 - Under **Authentication -> URL Configuration**:
-  - Set Site URL to your production Vercel URL (`https://your-app.vercel.app`) and add Redirect URL `https://your-app.vercel.app/auth/callback` (and `http://localhost:3000/auth/callback` for local development).
-- Optional: Enable Google OAuth under Providers if you want Google sign-in active.
+  - Set **Site URL** to your production Vercel root URL (`https://your-app.vercel.app`) — NOT `/login` or `/signup`.
+  - Under **Redirect URLs**, add:
+    - `https://your-app.vercel.app/auth/callback`
+    - `https://your-app.vercel.app/reset-password`
+    - `https://your-app.vercel.app/confirm-email`
+    - `https://your-app.vercel.app/**`
+    - `http://localhost:3000/**` (for local development)
+- Under **Authentication -> Email Templates**:
+  - Paste [`supabase/email-templates/confirm-signup.html`](./email-templates/confirm-signup.html) into **Confirm signup** (routes directly to `/confirm-email?token_hash={{ .TokenHash }}&type=signup`).
+  - Paste [`supabase/email-templates/reset-password.html`](./email-templates/reset-password.html) into **Reset Password** (routes directly to `/reset-password?token_hash={{ .TokenHash }}&type=recovery` so users land directly on the password-change page in any browser).
+  - Paste [`supabase/email-templates/magic-link.html`](./email-templates/magic-link.html) into **Magic Link**.
 
 ## 3. Vercel Environment Variables
 Add these secrets inside **Vercel -> Project Settings -> Environment Variables**:

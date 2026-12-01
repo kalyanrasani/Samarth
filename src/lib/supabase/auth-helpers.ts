@@ -49,10 +49,17 @@ export function isLikelyRecoverySession(
 
   // exchangeCodeForSession updates user.last_sign_in_at to now, so never compare
   // recovery_sent_at against last_sign_in_at. Use recovery window + OTP/intent signals instead.
-  const withinWindow = nowMs - sentMs < 2 * 60 * 60 * 1000 && sentMs <= nowMs + 60_000;
-  if (!withinWindow) return false;
+  const withinTwoHours = nowMs - sentMs < 2 * 60 * 60 * 1000 && sentMs <= nowMs + 60_000;
+  if (!withinTwoHours) return false;
 
   if (intentCookie === 'recovery') return true;
-  if (intentCookie !== 'login' && amr.includes('otp')) return true;
-  return false;
+  if (intentCookie === 'login' || intentCookie === 'signup') return false;
+
+  const isPasswordOrOAuth = amr.some(
+    (m) => m === 'password' || m === 'oauth' || m.startsWith('sso'),
+  );
+  if (isPasswordOrOAuth) return false;
+
+  const withinFreshRecoveryWindow = nowMs - sentMs < 20 * 60 * 1000;
+  return amr.includes('otp') || amr.includes('pkce') || withinFreshRecoveryWindow;
 }

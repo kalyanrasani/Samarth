@@ -59,16 +59,22 @@ export async function refreshSupabaseProxySession(request: NextRequest): Promise
   }
 
   const reqPath = request.nextUrl.pathname;
-  const hasAuthParams =
-    request.nextUrl.searchParams.has('code') ||
-    request.nextUrl.searchParams.has('token_hash');
+  const searchType = request.nextUrl.searchParams.get('type');
+  const hasCodeParam = request.nextUrl.searchParams.has('code');
+  const hasTokenHash = request.nextUrl.searchParams.has('token_hash');
   if (
-    hasAuthParams &&
+    (hasCodeParam || hasTokenHash) &&
     (reqPath === '/' || reqPath === '/login' || reqPath === '/signup')
   ) {
-    const callbackUrl = request.nextUrl.clone();
-    callbackUrl.pathname = '/auth/callback';
-    return addSecurityHeaders(NextResponse.redirect(callbackUrl));
+    const destUrl = request.nextUrl.clone();
+    if (hasTokenHash && searchType === 'recovery') {
+      destUrl.pathname = '/reset-password';
+    } else if (hasTokenHash && searchType === 'signup') {
+      destUrl.pathname = '/confirm-email';
+    } else {
+      destUrl.pathname = '/auth/callback';
+    }
+    return addSecurityHeaders(NextResponse.redirect(destUrl));
   }
 
   if (isRedirectAuthedPage && user && user.email_confirmed_at) {

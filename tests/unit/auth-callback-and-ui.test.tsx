@@ -129,6 +129,25 @@ describe('Button layout and Supabase /auth/callback flows', () => {
         now,
       ),
     ).toBe(false);
+
+    // Recent recovery_sent_at without password/oauth AMR should still recover cleanly even with pkce/empty AMR
+    expect(
+      isLikelyRecoverySession(
+        { recovery_sent_at: fiveMinsAgo },
+        makeJwtWithAmr([]),
+        undefined,
+        now,
+      ),
+    ).toBe(true);
+
+    expect(
+      isLikelyRecoverySession(
+        { recovery_sent_at: fiveMinsAgo },
+        makeJwtWithAmr([{ method: 'password' }]),
+        undefined,
+        now,
+      ),
+    ).toBe(false);
   });
 
   it('routes /auth/callback recovery PKCE code (>10s old) to /reset-password?mode=update with session cookie', async () => {

@@ -192,11 +192,36 @@ export default function WorkspaceShell() {
   }, [router, setTheme]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.hash.includes('type=recovery')) {
+        window.location.replace(`/reset-password?mode=update${window.location.hash}`);
+        return;
+      }
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('confirmed') === '1') {
+        toast.success('Email confirmed — welcome to your Samarth.');
+      }
+    }
+
+    let unsubscribeAuth: (() => void) | undefined;
+    if (isSupabaseBrowserConfigured()) {
+      const supabase = createSupabaseBrowserClient();
+      const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          router.replace('/reset-password?mode=update');
+        }
+      });
+      unsubscribeAuth = () => sub.subscription.unsubscribe();
+    }
+
     const t = setTimeout(() => {
       void hydrateWorkspace();
     }, 0);
-    return () => clearTimeout(t);
-  }, [hydrateWorkspace]);
+    return () => {
+      clearTimeout(t);
+      unsubscribeAuth?.();
+    };
+  }, [hydrateWorkspace, router]);
 
   async function handlePersistCapabilities(
     nextResume: ResumeData,
