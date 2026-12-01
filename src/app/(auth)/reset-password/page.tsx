@@ -200,7 +200,7 @@ function ResetPasswordContent() {
       // Mark recovery intent locally so exact /auth/callback match routes back to password update
       document.cookie = 'samarth_auth_intent=recovery; path=/; max-age=7200; SameSite=Lax';
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: `${window.location.origin}/reset-password`,
       });
       if (error) {
         setActionError(error.message);

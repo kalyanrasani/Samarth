@@ -21,7 +21,7 @@ function ConfirmEmailContent() {
   const code = searchParams.get('code');
   const queryError = searchParams.get('error_description') || searchParams.get('error');
 
-  const [status, setStatus] = useState<'verifying' | 'confirmed' | 'mfa' | 'error'>(() => {
+  const [status, setStatus] = useState<'verifying' | 'confirmed' | 'cross_browser' | 'mfa' | 'error'>(() => {
     if (queryError) return 'error';
     if (!tokenHash && !code) return searchParams.get('confirmed') === '1' ? 'confirmed' : 'error';
     return 'verifying';
@@ -66,12 +66,13 @@ function ConfirmEmailContent() {
       } else if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
         if (error) {
+          if (error.message.toLowerCase().includes('code verifier')) {
+            setStatus('cross_browser');
+            toast.success('Email confirmed — sign in to enter Samarth.');
+            return;
+          }
           setStatus('error');
-          setErrorMessage(
-            error.message.toLowerCase().includes('code verifier')
-              ? 'Email link was opened in another browser. If your account is confirmed, sign in below.'
-              : error.message,
-          );
+          setErrorMessage(error.message);
           return;
         }
       }
@@ -137,7 +138,7 @@ function ConfirmEmailContent() {
       const { error } = await supabase.auth.resend({
         type: 'signup',
         email: resendEmail.trim(),
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        options: { emailRedirectTo: `${window.location.origin}/confirm-email` },
       });
       if (error) {
         toast.error(error.message);
@@ -221,6 +222,37 @@ function ConfirmEmailContent() {
               icon={<ArrowRight className="w-4 h-4" />}
             >
               Enter Samarth
+            </Button>
+          </Link>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  if (status === 'cross_browser') {
+    return (
+      <AuthShell
+        title="Email confirmed"
+        subtitle="Verified from another browser or device."
+      >
+        <div className="space-y-5">
+          <div className="rounded-[12px] border border-[var(--rc-success)]/30 bg-[var(--rc-success-soft)] p-4 flex gap-3 items-start">
+            <CheckCircle2 className="w-5 h-5 text-[var(--rc-success)] shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <p className="font-medium text-[var(--rc-text)]">Account verified</p>
+              <p className="text-[var(--rc-text-muted)] leading-relaxed">
+                Your email address is confirmed. Sign in now to enter your Samarth workspace.
+              </p>
+            </div>
+          </div>
+
+          <Link href="/login?verified=1" className="block">
+            <Button
+              variant="primary"
+              className="w-full h-10"
+              icon={<ArrowRight className="w-4 h-4" />}
+            >
+              Sign In to Samarth
             </Button>
           </Link>
         </div>

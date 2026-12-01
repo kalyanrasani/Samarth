@@ -44,7 +44,7 @@ export default function SignupPage() {
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${window.location.origin}/confirm-email`,
           data: { full_name: fullName.trim() },
         },
       });
@@ -67,7 +67,7 @@ export default function SignupPage() {
       const { error } = await supabase.auth.resend({
         type: 'signup',
         email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        options: { emailRedirectTo: `${window.location.origin}/confirm-email` },
       });
       if (error) throw error;
       toast.success('Fresh confirmation email sent.');

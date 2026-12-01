@@ -12,14 +12,14 @@
 - Under **Authentication -> Multi-factor (MFA)**:
   - Enable **TOTP Authenticator Apps**.
 - Under **Authentication -> URL Configuration**:
-  - Set **Site URL** to your production Vercel root URL (`https://your-app.vercel.app`) — NOT `/login` or `/signup`.
+  - Set **Site URL** to `https://samarth-vault.vercel.app` (without trailing slash) — NOT `/login` or `/signup`.
   - Under **Redirect URLs**, add:
-    - `https://your-app.vercel.app/auth/callback`
-    - `https://your-app.vercel.app/reset-password`
-    - `https://your-app.vercel.app/confirm-email`
-    - `https://your-app.vercel.app/**`
+    - `https://samarth-vault.vercel.app/**`
+    - `https://samarth-vault.vercel.app/auth/callback`
+    - `https://samarth-vault.vercel.app/reset-password`
+    - `https://samarth-vault.vercel.app/confirm-email`
     - `http://localhost:3000/**` (for local development)
-- Under **Authentication -> Email Templates**:
+- Optional (only if you enable a free Custom SMTP provider like Resend or Brevo to unlock **Authentication -> Email Templates**):
   - Paste [`supabase/email-templates/confirm-signup.html`](./email-templates/confirm-signup.html) into **Confirm signup** (routes directly to `/confirm-email?token_hash={{ .TokenHash }}&type=signup`).
   - Paste [`supabase/email-templates/reset-password.html`](./email-templates/reset-password.html) into **Reset Password** (routes directly to `/reset-password?token_hash={{ .TokenHash }}&type=recovery` so users land directly on the password-change page in any browser).
   - Paste [`supabase/email-templates/magic-link.html`](./email-templates/magic-link.html) into **Magic Link**.
