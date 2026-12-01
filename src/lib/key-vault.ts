@@ -204,5 +204,5 @@ export async function getServerGeminiKey(): Promise<string> {
 }
 
 export function getServerGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  return process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
 }

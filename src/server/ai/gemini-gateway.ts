@@ -184,15 +184,17 @@ async function callGeminiGateway(
         .filter((n: string) => !tried.has(n));
 
       const rank = (name: string): number => {
-        const isFlash = /flash/i.test(name);
-        const isLite = /lite/i.test(name);
-        const isPreview = /preview|exp/i.test(name);
-        const isNumeric = /gemini-\d/.test(name);
-        if (isFlash && isNumeric && !isLite && !isPreview) return 0;
-        if (isFlash && !isLite && !isPreview) return 1;
-        if (isFlash && isLite && !isPreview) return 2;
-        if (isFlash) return 3;
-        return 4;
+        const lower = name.toLowerCase();
+        const isPreview = /preview|exp/i.test(lower);
+        if (lower === 'gemini-4-hydrogen') return 0;
+        if (lower.startsWith('gemini-4-hydrogen')) return 1;
+        if (/^gemini-4-(?:neon|argon|carbon)/.test(lower) && !isPreview) return 2;
+        if (/^gemini-4/.test(lower)) return 3;
+        const isFlash = /flash/i.test(lower);
+        const isLite = /lite/i.test(lower);
+        if (isFlash && !isLite && !isPreview) return 4;
+        if (isFlash) return 5;
+        return 6;
       };
 
       names.sort((a, b) => {
@@ -263,7 +265,12 @@ async function callGeminiGateway(
       throw new Error('INVALID_API_KEY: Stored AI credentials failed verification.');
     }
 
-    if (res.status === 404 || res.status === 503 || res.status === 429) {
+    if (
+      res.status === 404 ||
+      res.status === 503 ||
+      res.status === 429 ||
+      (res.status === 400 && /not found|not supported|deprecated|unknown model/i.test(errBody))
+    ) {
       if (!listed) {
         listed = true;
         queue = await discoverCandidates();
