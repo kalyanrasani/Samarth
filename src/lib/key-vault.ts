@@ -16,9 +16,15 @@ interface KekVaultCache {
   entries: Map<string, string>;
 }
 
+interface SecretVaultCache {
+  mtimeMs: number;
+  secret: string;
+}
+
 const globalForVault = globalThis as unknown as {
   __jobmatchVaultCache?: KeyVaultCache;
   __samarthKekVaultCache?: KekVaultCache;
+  __samarthServiceRoleCache?: SecretVaultCache;
 };
 
 export function parseEnvFile(content: string): Record<string, string> {
@@ -201,6 +207,64 @@ export async function getVaultStatus(): Promise<{
 export async function getServerGeminiKey(): Promise<string> {
   const vault = await resolveVault();
   return vault.apiKey;
+}
+
+/**
+ * Resolves the optional Supabase service-role key (used strictly for Superadmin
+ * user management and on-demand audited decryption). Supports Windows DPAPI
+ * `SUPABASE_SERVICE_ROLE_KEY_ENC` in `.env.local` as well as `SUPABASE_SERVICE_ROLE_KEY`.
+ */
+export async function getServerServiceRoleKey(): Promise<string> {
+  const envPath = path.join(/*turbopackIgnore: true*/ process.cwd(), '.env.local');
+  let mtimeMs = 0;
+  let diskVars: Record<string, string> = {};
+
+  try {
+    if (fs.existsSync(/*turbopackIgnore: true*/ envPath)) {
+      const stat = fs.statSync(/*turbopackIgnore: true*/ envPath);
+      mtimeMs = stat.mtimeMs;
+      if (
+        globalForVault.__samarthServiceRoleCache &&
+        globalForVault.__samarthServiceRoleCache.mtimeMs === mtimeMs
+      ) {
+        return globalForVault.__samarthServiceRoleCache.secret;
+      }
+      const raw = fs.readFileSync(/*turbopackIgnore: true*/ envPath, 'utf-8');
+      diskVars = parseEnvFile(raw);
+    }
+  } catch {
+    // Fall back cleanly to process.env
+  }
+
+  const encVal = (
+    diskVars.SUPABASE_SERVICE_ROLE_KEY_ENC ??
+    process.env.SUPABASE_SERVICE_ROLE_KEY_ENC ??
+    ''
+  ).trim();
+  const plainVal = (
+    diskVars.SUPABASE_SERVICE_ROLE_KEY ??
+    process.env.SUPABASE_SERVICE_ROLE_KEY ??
+    ''
+  ).trim();
+
+  if (encVal) {
+    try {
+      const decrypted = await decryptWindowsDpapi(encVal);
+      if (decrypted) {
+        globalForVault.__samarthServiceRoleCache = { mtimeMs, secret: decrypted };
+        return decrypted;
+      }
+    } catch (err) {
+      console.error('Failed to decrypt SUPABASE_SERVICE_ROLE_KEY_ENC:', err);
+    }
+  }
+
+  if (plainVal) {
+    globalForVault.__samarthServiceRoleCache = { mtimeMs, secret: plainVal };
+    return plainVal;
+  }
+
+  return '';
 }
 
 export function getServerGeminiModel(): string {

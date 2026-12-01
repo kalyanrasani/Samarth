@@ -9,6 +9,7 @@ import type {
   ResumeTemplateId,
   StructuredJobDescription,
   UploadedDocumentInput,
+  UploadedResumeCopy,
 } from '@/types';
 
 export const DEFAULT_SECTION_ORDER: ResumeSectionKey[] = [
@@ -36,14 +37,14 @@ export const RESUME_TEMPLATE_META: {
   name: string;
   subtitle: string;
 }[] = [
-  { id: 'modern-crisp', name: 'Modern Crisp', subtitle: 'Clean single-column with bold accent headers' },
-  { id: 'nordic-sidebar', name: 'Nordic Sidebar', subtitle: 'Left navigation rail for skills & contact' },
-  { id: 'minimalist-swiss', name: 'Minimalist Swiss', subtitle: 'Swiss grid hierarchy with razor dividers' },
-  { id: 'executive-classic', name: 'Executive Classic', subtitle: 'Refined serif authority for senior leads' },
-  { id: 'compact-single', name: 'Compact Single', subtitle: 'High-density layout maximizing A4 real estate' },
-  { id: 'two-column-slate', name: 'Two-Column Slate', subtitle: 'Balanced left summary column + main history' },
-  { id: 'header-banner', name: 'Header Banner', subtitle: 'Full-width editorial banner top strip' },
-  { id: 'specialist-cv', name: 'Specialist CV', subtitle: 'Project-forward & technical focus' },
+  { id: 'modern-crisp', name: 'Modern Crisp', subtitle: '1-Page Resume · Single-column with crisp accent headers' },
+  { id: 'nordic-sidebar', name: 'Nordic Sidebar', subtitle: '1-Page Resume · Left rail for skills & contact' },
+  { id: 'minimalist-swiss', name: 'Minimalist Swiss', subtitle: '1-Page Resume · Swiss grid with razor dividers' },
+  { id: 'executive-classic', name: 'Executive Classic', subtitle: '1-Page Resume · Serif typography for senior leads' },
+  { id: 'compact-single', name: 'Compact Single', subtitle: '1-Page Resume · High-density layout' },
+  { id: 'two-column-slate', name: 'Two-Column Slate', subtitle: '1-Page Resume · Left summary rail + main track' },
+  { id: 'header-banner', name: 'Header Banner', subtitle: '1-Page Resume · Full-width top banner' },
+  { id: 'specialist-cv', name: 'Specialist CV', subtitle: '2-Page CV · Extended experience & technical depth' },
 ];
 
 export const RESUME_ACCENT_PALETTES: Record<
@@ -129,6 +130,40 @@ export function safeExternalUrl(url?: string): string | undefined {
     return undefined;
   }
   return undefined;
+}
+
+export async function persistUploadedResumeCopy(
+  doc: UploadedDocumentInput,
+  deleteAfterParse = false
+): Promise<UploadedResumeCopy | null> {
+  if (deleteAfterParse) return null;
+  if (
+    !doc.base64Data ||
+    (doc.mimeType !== 'application/pdf' &&
+      doc.mimeType !== 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+  ) {
+    return null;
+  }
+
+  try {
+    const res = await fetch('/api/documents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'document',
+        fileName: doc.fileName,
+        mimeType: doc.mimeType,
+        base64Data: doc.base64Data,
+        isClientEncrypted: false,
+        deleteAfterParse: false,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.data) return null;
+    return json.data as UploadedResumeCopy;
+  } catch {
+    return null;
+  }
 }
 
 export function formatShortDate(iso?: string | null): string {

@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   PenTool,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   X,
@@ -29,6 +30,7 @@ import CoverLetterStudio from '@/components/workspace/CoverLetterStudio';
 import InterviewPrepStudio from '@/components/workspace/InterviewPrepStudio';
 import CareerAnalytics from '@/components/workspace/CareerAnalytics';
 import PrivacyCenter from '@/components/workspace/PrivacyCenter';
+import SuperadminConsole from '@/components/workspace/SuperadminConsole';
 import { useTheme } from '@/components/ui/Providers';
 import { createSupabaseBrowserClient, isSupabaseBrowserConfigured } from '@/lib/supabase/client';
 import { clearBrowserEphemeralSession } from '@/lib/supabase/cookie-options';
@@ -51,6 +53,7 @@ import type {
   ResumeLayoutConfig,
   ResumeVersionRecord,
   SurveyQuestion,
+  UploadedResumeCopy,
   UserPrivacySettings,
   UserProfileRecord,
 } from '@/types';
@@ -63,7 +66,8 @@ type WorkspaceTab =
   | 'cover'
   | 'prep'
   | 'analytics'
-  | 'privacy';
+  | 'privacy'
+  | 'admin';
 
 const DEFAULT_SETTINGS: UserPrivacySettings = {
   theme: 'dark',
@@ -94,6 +98,8 @@ export default function WorkspaceShell() {
   const [capabilities, setCapabilities] = useState<ResumeData>(emptyResume);
   const [layoutConfig, setLayoutConfig] = useState<ResumeLayoutConfig>(DEFAULT_CLIENT_LAYOUT);
   const [versions, setVersions] = useState<ResumeVersionRecord[]>([]);
+  const [uploadedDocuments, setUploadedDocuments] = useState<UploadedResumeCopy[]>([]);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [capabilitiesUpdatedAt, setCapabilitiesUpdatedAt] = useState<string | null>(null);
   const [savingCapabilities, setSavingCapabilities] = useState(false);
 
@@ -114,14 +120,10 @@ export default function WorkspaceShell() {
 
   const hydrateWorkspace = useCallback(async () => {
     try {
-      const [profileRes, resumesRes, appsRes] = await Promise.all([
-        fetch('/api/profile'),
-        fetch('/api/resumes'),
-        fetch('/api/applications'),
-      ]);
+      const bootstrapRes = await fetch('/api/workspace/bootstrap');
 
-      if (profileRes.status === 401 || profileRes.status === 403) {
-        const errJson = await profileRes.json().catch(() => ({}));
+      if (bootstrapRes.status === 401 || bootstrapRes.status === 403) {
+        const errJson = await bootstrapRes.json().catch(() => ({}));
         if (errJson.error === 'MFA_REQUIRED' || errJson.error === 'UNAUTHORIZED') {
           router.replace('/login?next=/workspace');
           return;
@@ -130,29 +132,28 @@ export default function WorkspaceShell() {
         return;
       }
 
-      if (profileRes.status === 503) {
+      if (bootstrapRes.status === 503) {
         setAuthError('Workspace authentication configuration is pending.');
         return;
       }
 
-      if (!profileRes.ok || !resumesRes.ok || !appsRes.ok) {
+      if (!bootstrapRes.ok) {
         throw new Error('Could not load workspace data.');
       }
 
-      const [profileJson, resumesJson, appsJson] = await Promise.all([
-        profileRes.json(),
-        resumesRes.json(),
-        appsRes.json(),
-      ]);
+      const bootstrapJson = await bootstrapRes.json();
+      const data = bootstrapJson.data;
 
-      setProfile(profileJson.data.profile);
-      setSettings(profileJson.data.settings);
-      setAuditLogs(profileJson.data.auditLogs || []);
-      if (profileJson.data.settings?.theme) {
-        setTheme(profileJson.data.settings.theme);
+      setProfile(data.profile);
+      setSettings(data.settings);
+      setAuditLogs(data.auditLogs || []);
+      setUploadedDocuments(data.documents || []);
+      setIsSuperAdmin(Boolean(data.isSuperAdmin));
+      if (data.settings?.theme) {
+        setTheme(data.settings.theme);
       }
 
-      const loadedRecord = resumesJson.data.masterResume;
+      const loadedRecord = data.masterResume;
       if (loadedRecord) {
         setCapabilities(loadedRecord.resume);
         setTailoredResume(loadedRecord.resume);
@@ -169,13 +170,13 @@ export default function WorkspaceShell() {
           ...emptyResume,
           personal: {
             ...emptyResume.personal,
-            fullName: profileJson.data.profile?.fullName || '',
-            jobTitle: profileJson.data.profile?.headline || '',
-            email: profileJson.data.profile?.email || '',
-            phone: profileJson.data.profile?.phone || '',
-            location: profileJson.data.profile?.location || '',
-            photoAssetPath: profileJson.data.profile?.avatarAssetPath || '',
-            photoUrl: profileJson.data.profile?.avatarSignedUrl || '',
+            fullName: data.profile?.fullName || '',
+            jobTitle: data.profile?.headline || '',
+            email: data.profile?.email || '',
+            phone: data.profile?.phone || '',
+            location: data.profile?.location || '',
+            photoAssetPath: data.profile?.avatarAssetPath || '',
+            photoUrl: data.profile?.avatarSignedUrl || '',
           },
         };
         setCapabilities(seeded);
@@ -183,8 +184,17 @@ export default function WorkspaceShell() {
         setShowOnboarding(true);
       }
 
-      setVersions(resumesJson.data.versions || []);
-      setApplications(appsJson.data.applications || []);
+      setVersions(data.versions || []);
+      setApplications(data.applications || []);
+
+      try {
+        if (sessionStorage.getItem('samarth:justSignedIn') === '1') {
+          sessionStorage.removeItem('samarth:justSignedIn');
+          toast.success('Welcome back to Samarth.');
+        }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Workspace could not load.');
     } finally {
@@ -460,6 +470,9 @@ export default function WorkspaceShell() {
     { id: 'prep', label: 'Interview Prep', icon: <HelpCircle className="w-4 h-4" /> },
     { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'privacy', label: 'Account & Privacy', icon: <ShieldCheck className="w-4 h-4" /> },
+    ...(isSuperAdmin
+      ? [{ id: 'admin' as WorkspaceTab, label: 'Admin Console', icon: <ShieldAlert className="w-4 h-4" /> }]
+      : []),
   ];
 
   const activeLabel =
@@ -656,6 +669,13 @@ export default function WorkspaceShell() {
             initialResume={capabilities}
             defaultEmail={profile?.email || ''}
             defaultName={profile?.fullName || ''}
+            deleteUploadsAfterParse={settings.deleteUploadsAfterParse}
+            onDocumentSaved={(doc) =>
+              setUploadedDocuments((prev) => [
+                doc,
+                ...prev.filter((d) => d.storagePath !== doc.storagePath),
+              ])
+            }
             onComplete={async (synthesized, note) => {
               setCapabilities(synthesized);
               setTailoredResume(synthesized);
@@ -680,6 +700,8 @@ export default function WorkspaceShell() {
                 resume={capabilities}
                 layoutConfig={layoutConfig}
                 versions={versions}
+                uploadedDocuments={uploadedDocuments}
+                deleteUploadsAfterParse={settings.deleteUploadsAfterParse}
                 applicationsCount={applications.length}
                 lastUpdatedAt={capabilitiesUpdatedAt}
                 saving={savingCapabilities}
@@ -689,6 +711,28 @@ export default function WorkspaceShell() {
                 }}
                 onPersistCapabilities={handlePersistCapabilities}
                 onRestoreVersion={handleRestoreVersion}
+                onDocumentSaved={(doc) =>
+                  setUploadedDocuments((prev) => [
+                    doc,
+                    ...prev.filter((d) => d.storagePath !== doc.storagePath),
+                  ])
+                }
+                onDeleteUploadedDocument={async (storagePath) => {
+                  const res = await fetch('/api/documents', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      bucket: 'samarth-documents',
+                      assetPath: storagePath,
+                    }),
+                  });
+                  if (!res.ok) {
+                    toast.error('Could not remove uploaded resume copy.');
+                    return;
+                  }
+                  setUploadedDocuments((prev) => prev.filter((d) => d.storagePath !== storagePath));
+                  toast.success('Removed uploaded resume copy.');
+                }}
                 onLaunchGuidedFlow={() => setShowOnboarding(true)}
                 onOpenSharpen={() => setActiveTab('sharpen')}
                 onCreateNewResume={() => {
@@ -805,6 +849,8 @@ export default function WorkspaceShell() {
                 }}
               />
             )}
+
+            {activeTab === 'admin' && isSuperAdmin && <SuperadminConsole />}
           </motion.div>
         )}
       </main>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { UtensilsCrossed, Flame, Sparkles, CheckCircle2, ChefHat } from 'lucide-react';
+import { CheckCircle2, FileSearch, Layers, Sparkles } from 'lucide-react';
 
 interface PreparingLoaderProps {
   visible: boolean;
@@ -10,25 +10,25 @@ interface PreparingLoaderProps {
   stages?: string[];
 }
 
-const DEFAULT_RECIPE_STAGES = [
-  'Gathering ingredients — reading your Capabilities...',
-  'Prepping the criteria — mapping key requirements cleanly...',
-  'Simmering skill alignment & domain relevance...',
-  'Refining achievement phrasing with outcomes...',
-  'Plating your Samarth workspace analysis...',
+const DEFAULT_STAGES = [
+  'Reading your Capabilities record...',
+  'Mapping role requirements & criteria...',
+  'Evaluating alignment & domain fit...',
+  'Refining phrasing with measurable outcomes...',
+  'Finalizing your workspace view...',
 ];
 
 const CAREER_TIPS = [
   'Tip: Keep one unified Capabilities profile and tailor cleanly for each role.',
-  'Tip: Quantified results (time saved, scale handled, revenue impact) sharpen recruiter clarity.',
-  'Tip: Mirror exact domain terminology from the job description where genuinely accurate.',
-  'Tip: Track every interview round right after it ends while questions are fresh.',
+  'Tip: Quantified results (time saved, scale handled, impact) sharpen clarity.',
+  'Tip: Mirror exact domain terminology from the role description where accurate.',
+  'Tip: Track every interview round right after it ends while notes are fresh.',
 ];
 
 export default function PreparingLoader({
   visible,
-  title = 'Preparing Your Tailored Match',
-  stages = DEFAULT_RECIPE_STAGES,
+  title = 'Preparing Your Workspace',
+  stages = DEFAULT_STAGES,
 }: PreparingLoaderProps) {
   if (!visible) return null;
   return <PreparingLoaderContent title={title} stages={stages} />;
@@ -47,7 +47,7 @@ function PreparingLoaderContent({
   useEffect(() => {
     const stageInterval = setInterval(() => {
       setStageIdx((prev) => (prev < stages.length - 1 ? prev + 1 : prev));
-    }, 2800);
+    }, 2600);
     const tipInterval = setInterval(() => {
       setTipIdx((prev) => (prev + 1) % CAREER_TIPS.length);
     }, 4200);
@@ -76,7 +76,7 @@ function PreparingLoaderContent({
           className="w-full max-w-lg rounded-[18px] border border-[var(--rc-border-strong)] bg-[var(--rc-surface)] p-7 sm:p-8 text-[var(--rc-text)] space-y-6"
           style={{ boxShadow: 'var(--rc-shadow-md)' }}
         >
-          {/* Animated Culinary Craft Header */}
+          {/* Minimal Samarth Processing Header */}
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="relative w-20 h-20 flex items-center justify-center">
               <svg className="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
@@ -102,24 +102,24 @@ function PreparingLoaderContent({
                 />
               </svg>
               <motion.div
-                animate={{ y: [0, -3, 0] }}
-                transition={{ repeat: Infinity, duration: 1.6, ease: 'easeInOut' }}
+                animate={{ scale: [1, 1.06, 1] }}
+                transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
                 className="absolute flex items-center justify-center w-11 h-11 rounded-full bg-[var(--rc-accent-soft)] text-[var(--rc-accent)]"
               >
-                <ChefHat className="w-5 h-5" />
+                <FileSearch className="w-5 h-5" />
               </motion.div>
             </div>
 
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--rc-accent)]">
-                <Flame className="w-3.5 h-3.5" />
-                <span>In the Kitchen</span>
+                <Layers className="w-3.5 h-3.5" />
+                <span>Processing Capabilities</span>
               </div>
               <h3 className="text-lg font-semibold tracking-tight">{title}</h3>
             </div>
           </div>
 
-          {/* Recipe Checklist Steps */}
+          {/* Step Checklist */}
           <div className="space-y-2">
             {stages.map((label, idx) => {
               const done = idx < stageIdx;
@@ -138,7 +138,7 @@ function PreparingLoaderContent({
                   {done ? (
                     <CheckCircle2 className="w-4 h-4 text-[var(--rc-success)] shrink-0" />
                   ) : active ? (
-                    <UtensilsCrossed className="w-4 h-4 text-[var(--rc-accent)] animate-pulse shrink-0" />
+                    <Sparkles className="w-4 h-4 text-[var(--rc-accent)] animate-pulse shrink-0" />
                   ) : (
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   )}

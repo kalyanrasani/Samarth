@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuthenticatedContext } from '@/lib/security/authorization';
 import { recordAuditEvent } from '@/lib/security/audit';
+import { listUserUploadedDocuments } from '@/server/dal/documents.dal';
 import {
   computeSha256,
   detectSafeImageMime,
@@ -19,6 +20,7 @@ const AvatarUploadSchema = z.object({
 
 const DocumentUploadSchema = z.object({
   kind: z.literal('document'),
+  fileName: z.string().trim().max(260).optional(),
   mimeType: z.enum([
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -42,6 +44,16 @@ function extFromSafeImageMime(mime: 'image/png' | 'image/jpeg' | 'image/webp'): 
   if (mime === 'image/png') return 'png';
   if (mime === 'image/webp') return 'webp';
   return 'jpg';
+}
+
+export async function GET() {
+  try {
+    const ctx = await requireAuthenticatedContext();
+    const documents = await listUserUploadedDocuments(ctx);
+    return NextResponse.json({ success: true, data: { documents } });
+  } catch (err) {
+    return handleApiError('api:documents:get', err);
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -144,16 +156,32 @@ export async function POST(req: NextRequest) {
       throw new Error(`Document metadata registration failed: ${metaErr.message}`);
     }
 
+    const safeFileName =
+      body.fileName?.trim() ||
+      `Uploaded_Resume.${body.mimeType === 'application/pdf' ? 'pdf' : 'docx'}`;
+
     await recordAuditEvent(ctx.supabase, ctx.userId, 'upload_document', 'document_asset', assetId, {
+      fileName: safeFileName,
       mimeType: body.mimeType,
       isClientEncrypted: body.isClientEncrypted,
     });
 
+    const { data: signedDoc } = await ctx.supabase.storage
+      .from('samarth-documents')
+      .createSignedUrl(assetPath, 3600);
+
     return NextResponse.json({
       success: true,
       data: {
+        id: assetId,
         assetId,
         assetPath,
+        storagePath: assetPath,
+        fileName: safeFileName,
+        mimeType: body.mimeType,
+        byteSize: buf.length,
+        viewUrl: signedDoc?.signedUrl || '',
+        createdAt: new Date().toISOString(),
         sha256,
       },
     });

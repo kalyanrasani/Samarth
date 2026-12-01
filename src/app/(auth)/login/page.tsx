@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { Lock, Mail, Sparkles, ShieldCheck } from 'lucide-react';
+import { Lock, Mail, ShieldCheck } from 'lucide-react';
 import AuthShell from '@/components/auth/AuthShell';
 import { Button } from '@/components/ui/Primitives';
 import {
@@ -20,12 +20,10 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [mode, setMode] = useState<'password' | 'magic'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [needsVerify, setNeedsVerify] = useState(false);
-  const [magicSent, setMagicSent] = useState(false);
 
   // TOTP MFA step if account already has enrolled factor
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
@@ -127,36 +125,12 @@ function LoginFormContent() {
         }
       }
 
-      toast.success('Welcome back to Samarth.');
-      router.push(safeNext);
-      router.refresh();
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleMagicLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isSupabaseBrowserConfigured()) {
-      toast.error('Authentication setup is pending.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      document.cookie = 'samarth_auth_intent=login; path=/; max-age=3600; SameSite=Lax';
-      const supabase = createSupabaseBrowserClient();
-      const redirectTo = `${window.location.origin}/auth/callback`;
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { emailRedirectTo: redirectTo },
-      });
-      if (error) {
-        toast.error(error.message);
-        return;
+      try {
+        sessionStorage.setItem('samarth:justSignedIn', '1');
+      } catch {
+        // Non-fatal in private browsing
       }
-      setMagicSent(true);
-      toast.success('Sign-in link dispatched to your email.');
+      router.replace(safeNext);
     } finally {
       setLoading(false);
     }
@@ -187,9 +161,12 @@ function LoginFormContent() {
       }
 
       markBrowserEphemeralSession();
-      toast.success('Two-factor verification complete.');
-      router.push(safeNext);
-      router.refresh();
+      try {
+        sessionStorage.setItem('samarth:justSignedIn', '1');
+      } catch {
+        // Non-fatal in private browsing
+      }
+      router.replace(safeNext);
     } finally {
       setLoading(false);
     }
@@ -292,112 +269,66 @@ function LoginFormContent() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 p-1 rounded-[9px] bg-[var(--rc-bg)] border border-[var(--rc-border)] mb-5">
-        <button
-          type="button"
-          onClick={() => {
-            setMode('password');
-            setMagicSent(false);
-          }}
-          className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${mode === 'password'
-            ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
-            : 'text-[var(--rc-text-muted)] hover:text-[var(--rc-text)]'
-            }`}
-        >
-          Password
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode('magic');
-            setNeedsVerify(false);
-          }}
-          className={`py-1.5 text-xs font-medium rounded-[7px] transition-colors ${mode === 'magic'
-            ? 'bg-[var(--rc-surface)] text-[var(--rc-text)] shadow-xs'
-            : 'text-[var(--rc-text-muted)] hover:text-[var(--rc-text)]'
-            }`}
-        >
-          Magic Link
-        </button>
-      </div>
-
-      {magicSent ? (
-        <div className="rounded-[10px] border border-[var(--rc-success)]/30 bg-[var(--rc-success-soft)] p-4 text-sm space-y-2">
-          <div className="flex items-center gap-2 font-medium text-[var(--rc-text)]">
-            <Sparkles className="w-4 h-4 text-[var(--rc-success)]" />
-            Check your inbox
+      <form onSubmit={handlePasswordSignIn} className="space-y-4">
+        <div>
+          <label className="block text-xs font-medium text-[var(--rc-text-muted)] mb-1.5">
+            Email Address
+          </label>
+          <div className="relative">
+            <Mail className="w-4 h-4 text-[var(--rc-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@domain.com"
+              className="w-full h-10 pl-9 pr-3 rounded-[8px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg)] text-sm text-[var(--rc-text)] focus:outline-none focus:border-[var(--rc-accent)]"
+            />
           </div>
-          <p className="text-xs text-[var(--rc-text-muted)] leading-relaxed">
-            We sent a one-click sign-in link to <span className="font-medium text-[var(--rc-text)]">{email}</span>.
-          </p>
         </div>
-      ) : (
-        <form
-          onSubmit={mode === 'password' ? handlePasswordSignIn : handleMagicLink}
-          className="space-y-4"
-        >
-          <div>
-            <label className="block text-xs font-medium text-[var(--rc-text-muted)] mb-1.5">
-              Email Address
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-medium text-[var(--rc-text-muted)]">
+              Password
             </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-[var(--rc-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@domain.com"
-                className="w-full h-10 pl-9 pr-3 rounded-[8px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg)] text-sm text-[var(--rc-text)] focus:outline-none focus:border-[var(--rc-accent)]"
-              />
-            </div>
+            <Link
+              href="/reset-password"
+              className="text-xs text-[var(--rc-accent)] hover:underline"
+            >
+              Forgot password?
+            </Link>
           </div>
+          <div className="relative">
+            <Lock className="w-4 h-4 text-[var(--rc-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="w-full h-10 pl-9 pr-3 rounded-[8px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg)] text-sm text-[var(--rc-text)] focus:outline-none focus:border-[var(--rc-accent)]"
+            />
+          </div>
+        </div>
 
-          {mode === 'password' && (
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-medium text-[var(--rc-text-muted)]">
-                  Password
-                </label>
-                <Link
-                  href="/reset-password"
-                  className="text-xs text-[var(--rc-accent)] hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[var(--rc-text-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full h-10 pl-9 pr-3 rounded-[8px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg)] text-sm text-[var(--rc-text)] focus:outline-none focus:border-[var(--rc-accent)]"
-                />
-              </div>
-            </div>
-          )}
+        {needsVerify && (
+          <div className="rounded-[8px] border border-[var(--rc-warning)]/40 bg-[var(--rc-warning-soft)] p-3 text-xs flex items-center justify-between gap-2">
+            <span className="text-[var(--rc-text-muted)]">Email verification pending.</span>
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              className="font-medium text-[var(--rc-accent)] hover:underline shrink-0"
+            >
+              Resend email
+            </button>
+          </div>
+        )}
 
-          {needsVerify && (
-            <div className="rounded-[8px] border border-[var(--rc-warning)]/40 bg-[var(--rc-warning-soft)] p-3 text-xs flex items-center justify-between gap-2">
-              <span className="text-[var(--rc-text-muted)]">Email verification pending.</span>
-              <button
-                type="button"
-                onClick={handleResendVerification}
-                className="font-medium text-[var(--rc-accent)] hover:underline shrink-0"
-              >
-                Resend email
-              </button>
-            </div>
-          )}
-
-          <Button type="submit" variant="primary" className="w-full h-10" loading={loading}>
-            {mode === 'password' ? 'Sign In' : 'Send Magic Link'}
-          </Button>
-        </form>
-      )}
+        <Button type="submit" variant="primary" className="w-full h-10" loading={loading}>
+          Sign In
+        </Button>
+      </form>
 
       <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-[var(--rc-text-subtle)]">
         <span className="h-px flex-1 bg-[var(--rc-border)]" />

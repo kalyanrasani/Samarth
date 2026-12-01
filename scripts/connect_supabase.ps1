@@ -77,6 +77,24 @@ if (-not [string]::IsNullOrWhiteSpace($geminiInput)) {
     $geminiEnc = ''
 }
 
+$serviceRoleInput = Read-SecretPlain '5) Optional Supabase Service Role Key for Superadmin (hidden, press Enter to keep/skip)'
+if (-not [string]::IsNullOrWhiteSpace($serviceRoleInput)) {
+    $serviceRoleEnc = Protect-Dpapi $serviceRoleInput
+    $serviceRoleInput = $null
+} elseif ($existingMap.ContainsKey('SUPABASE_SERVICE_ROLE_KEY_ENC') -and -not [string]::IsNullOrWhiteSpace($existingMap['SUPABASE_SERVICE_ROLE_KEY_ENC'])) {
+    $serviceRoleEnc = $existingMap['SUPABASE_SERVICE_ROLE_KEY_ENC']
+} else {
+    $serviceRoleEnc = ''
+}
+
+$existingSuperadmin = if ($existingMap.ContainsKey('SAMARTH_SUPERADMIN_EMAILS')) { $existingMap['SAMARTH_SUPERADMIN_EMAILS'] } else { '' }
+$superadminInput = (Read-Host "6) Optional Superadmin Email(s), comma-separated (Enter to keep '$existingSuperadmin')").Trim()
+if ([string]::IsNullOrWhiteSpace($superadminInput)) {
+    $superadminEmails = $existingSuperadmin
+} else {
+    $superadminEmails = $superadminInput
+}
+
 $managedKeys = @(
     'NEXT_PUBLIC_SUPABASE_URL',
     'NEXT_PUBLIC_SUPABASE_ANON_KEY',
@@ -84,7 +102,10 @@ $managedKeys = @(
     'SAMARTH_MASTER_KEK_V1_ENC',
     'SAMARTH_MASTER_KEK_ID',
     'GEMINI_API_KEY',
-    'GEMINI_API_KEY_ENC'
+    'GEMINI_API_KEY_ENC',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_SERVICE_ROLE_KEY_ENC',
+    'SAMARTH_SUPERADMIN_EMAILS'
 )
 
 $extraLines = @()
@@ -109,6 +130,9 @@ $lines = @(
     'SAMARTH_MASTER_KEK_ID=kek-v1'
     'GEMINI_API_KEY='
     ('GEMINI_API_KEY_ENC=' + $geminiEnc)
+    'SUPABASE_SERVICE_ROLE_KEY='
+    ('SUPABASE_SERVICE_ROLE_KEY_ENC=' + $serviceRoleEnc)
+    ('SAMARTH_SUPERADMIN_EMAILS=' + $superadminEmails)
 ) + $extraLines
 
 Set-Content -Path $envPath -Value $lines -Encoding UTF8

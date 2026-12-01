@@ -315,3 +315,54 @@ export interface AuditLogRecord {
   metadata: Record<string, string | number | boolean>;
   createdAt: string;
 }
+
+export interface UploadedResumeCopy {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  storagePath: string;
+  viewUrl: string;
+  createdAt: string;
+}
+
+export interface AdminUserDirectoryEntry {
+  id: string;
+  email: string;
+  createdAt: string;
+  lastSignInAt: string | null;
+  emailConfirmedAt: string | null;
+  isSuperAdmin: boolean;
+  encryptionActive: boolean;
+  activeKeyVersion: number | null;
+  masterResumeCount: number;
+  applicationCount: number;
+  uploadedDocumentCount: number;
+  privacyMode: string;
+  allowAiProcessing: boolean;
+  ciphertextStatus: 'aes-256-gcm' | 'none';
+}
+
+export interface AdminInspectedUserPayload {
+  user: {
+    id: string;
+    email: string;
+    createdAt: string;
+    lastSignInAt: string | null;
+  };
+  profile: UserProfileRecord | null;
+  settings: UserPrivacySettings | null;
+  masterResume: MasterResumeRecord | null;
+  applications: Array<{
+    id: string;
+    company: string;
+    jobTitle: string;
+    status: ApplicationStatus;
+    overallMatchScore: number;
+    updatedAt: string;
+  }>;
+  documents: UploadedResumeCopy[];
+  inspectedAt: string;
+  reason: string;
+  warnings: string[];
+}

@@ -6,7 +6,9 @@ import {
   ArrowUpRight,
   Briefcase,
   Check,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   History,
   LayoutGrid,
@@ -21,13 +23,19 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Panel } from '@/components/ui/Primitives';
 import PreparingLoader from '@/components/animations/PreparingLoader';
 import A4Templates from '@/components/resume/A4Templates';
 import { sampleResume } from '@/lib/sample-data';
-import { fileToUploadedDoc, formatShortDate, safeExternalUrl } from '@/lib/workspace-helpers';
+import {
+  fileToUploadedDoc,
+  formatShortDate,
+  persistUploadedResumeCopy,
+  safeExternalUrl,
+} from '@/lib/workspace-helpers';
 import type {
   CertificationItem,
   EducationItem,
@@ -36,12 +44,15 @@ import type {
   ResumeData,
   ResumeLayoutConfig,
   ResumeVersionRecord,
+  UploadedResumeCopy,
 } from '@/types';
 
 interface CapabilitiesHubProps {
   resume: ResumeData;
   layoutConfig: ResumeLayoutConfig;
   versions: ResumeVersionRecord[];
+  uploadedDocuments?: UploadedResumeCopy[];
+  deleteUploadsAfterParse?: boolean;
   applicationsCount: number;
   lastUpdatedAt: string | null;
   saving: boolean;
@@ -52,6 +63,8 @@ interface CapabilitiesHubProps {
     summaryNote?: string
   ) => Promise<void>;
   onRestoreVersion: (versionId: string) => Promise<void>;
+  onDocumentSaved?: (doc: UploadedResumeCopy) => void;
+  onDeleteUploadedDocument?: (assetPath: string) => Promise<void>;
   onLaunchGuidedFlow: () => void;
   onOpenSharpen: () => void;
   onCreateNewResume: () => void;
@@ -62,12 +75,16 @@ export default function CapabilitiesHub({
   resume,
   layoutConfig,
   versions,
+  uploadedDocuments = [],
+  deleteUploadsAfterParse = false,
   applicationsCount,
   lastUpdatedAt,
   saving,
   onChangeResume,
   onPersistCapabilities,
   onRestoreVersion,
+  onDocumentSaved,
+  onDeleteUploadedDocument,
   onLaunchGuidedFlow,
   onOpenSharpen,
   onCreateNewResume,
@@ -75,6 +92,9 @@ export default function CapabilitiesHub({
 }: CapabilitiesHubProps) {
   const [viewMode, setViewMode] = useState<'portfolio' | 'resume' | 'edit'>('portfolio');
   const [showHistory, setShowHistory] = useState(false);
+  const [showUploadedModal, setShowUploadedModal] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<UploadedResumeCopy | null>(null);
+  const [deletingAssetPath, setDeletingAssetPath] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
   // Edit form helpers
@@ -94,6 +114,7 @@ export default function CapabilitiesHub({
     setImporting(true);
     try {
       const doc = await fileToUploadedDoc(file);
+      const copyPromise = persistUploadedResumeCopy(doc, deleteUploadsAfterParse);
       const res = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -110,6 +131,10 @@ export default function CapabilitiesHub({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Could not import resume.');
+      const savedCopy = await copyPromise;
+      if (savedCopy) {
+        onDocumentSaved?.(savedCopy);
+      }
       const extracted: ResumeData = json.data.resume;
 
       // Craft a fresh summary & organized capabilities from the imported resume
@@ -410,6 +435,17 @@ export default function CapabilitiesHub({
             onClick={() => setShowHistory((v) => !v)}
           >
             History ({versions.length})
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Eye className="w-3.5 h-3.5" />}
+            onClick={() => {
+              setPreviewDoc(uploadedDocuments[0] || null);
+              setShowUploadedModal(true);
+            }}
+          >
+            Uploaded Resume ({uploadedDocuments.length})
           </Button>
           <Button
             size="sm"
@@ -1058,6 +1094,157 @@ export default function CapabilitiesHub({
             >
               Save Changes
             </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Uploaded Resume Copy Viewer Modal */}
+      {showUploadedModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Uploaded Resume Copies"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+        >
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-[16px] border border-[var(--rc-border-strong)] bg-[var(--rc-bg-elevated)] shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--rc-border)] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--rc-text)]">
+                  Saved Uploaded Resumes
+                </h3>
+                <p className="text-[11px] text-[var(--rc-text-muted)]">
+                  {deleteUploadsAfterParse
+                    ? 'Auto-delete after parse is enabled in Privacy Controls.'
+                    : 'Private copies of your uploaded source resumes stored in your encrypted vault.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUploadedModal(false)}
+                aria-label="Close uploaded resume viewer"
+                className="w-8 h-8 rounded-[8px] flex items-center justify-center border border-[var(--rc-border)] text-[var(--rc-text-muted)] hover:text-[var(--rc-text)] hover:bg-[var(--rc-surface)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {uploadedDocuments.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <FileText className="w-8 h-8 mx-auto text-[var(--rc-text-subtle)]" />
+                <div className="text-sm font-medium text-[var(--rc-text)]">
+                  No uploaded resume copies saved yet
+                </div>
+                <p className="text-xs text-[var(--rc-text-muted)] max-w-md mx-auto">
+                  When you upload a PDF or DOCX resume to import or rebuild your Capabilities, a
+                  private copy is saved here automatically so you can view or download it anytime.
+                </p>
+              </div>
+            ) : (
+              <div className="flex-1 min-h-0 grid md:grid-cols-[260px_1fr] divide-y md:divide-y-0 md:divide-x divide-[var(--rc-border)]">
+                <div className="p-3 space-y-2 overflow-y-auto max-h-[65vh]">
+                  {uploadedDocuments.map((doc) => {
+                    const active = previewDoc?.storagePath === doc.storagePath;
+                    const sizeKb = Math.max(1, Math.round(doc.byteSize / 1024));
+                    return (
+                      <div
+                        key={doc.storagePath}
+                        className={`p-3 rounded-[10px] border transition ${
+                          active
+                            ? 'border-[var(--rc-accent)] bg-[var(--rc-accent-soft)]'
+                            : 'border-[var(--rc-border)] bg-[var(--rc-surface)] hover:border-[var(--rc-border-strong)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(doc)}
+                          className="w-full text-left space-y-1"
+                        >
+                          <div className="text-xs font-medium text-[var(--rc-text)] truncate">
+                            {doc.fileName}
+                          </div>
+                          <div className="text-[11px] text-[var(--rc-text-subtle)]">
+                            {formatShortDate(doc.createdAt)} · {sizeKb} KB
+                          </div>
+                        </button>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          {doc.viewUrl && (
+                            <a
+                              href={doc.viewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[var(--rc-accent)] hover:underline"
+                            >
+                              <Download className="w-3 h-3" /> Open / Download
+                            </a>
+                          )}
+                          {onDeleteUploadedDocument && (
+                            <button
+                              type="button"
+                              disabled={deletingAssetPath === doc.storagePath}
+                              onClick={async () => {
+                                setDeletingAssetPath(doc.storagePath);
+                                try {
+                                  await onDeleteUploadedDocument(doc.storagePath);
+                                  if (previewDoc?.storagePath === doc.storagePath) {
+                                    const remaining = uploadedDocuments.filter(
+                                      (d) => d.storagePath !== doc.storagePath
+                                    );
+                                    setPreviewDoc(remaining[0] || null);
+                                  }
+                                } finally {
+                                  setDeletingAssetPath(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] text-[var(--rc-text-muted)] hover:text-[var(--rc-danger)]"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              {deletingAssetPath === doc.storagePath ? 'Removing...' : 'Remove'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="p-4 flex flex-col min-h-[380px] bg-[var(--rc-bg)]/50">
+                  {previewDoc ? (
+                    previewDoc.viewUrl && previewDoc.mimeType === 'application/pdf' ? (
+                      <iframe
+                        src={previewDoc.viewUrl}
+                        title={previewDoc.fileName}
+                        className="w-full flex-1 min-h-[460px] rounded-[10px] border border-[var(--rc-border)] bg-white"
+                      />
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center text-center p-6 space-y-3">
+                        <FileText className="w-10 h-10 text-[var(--rc-accent)]" />
+                        <div className="text-sm font-medium text-[var(--rc-text)]">
+                          {previewDoc.fileName}
+                        </div>
+                        <p className="text-xs text-[var(--rc-text-muted)] max-w-sm">
+                          Browser inline preview is available for PDF files. Use Open / Download
+                          below to open this document in your local viewer.
+                        </p>
+                        {previewDoc.viewUrl && (
+                          <a
+                            href={previewDoc.viewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[9px] bg-[var(--rc-accent)] text-[#09090b] text-xs font-semibold hover:opacity-90"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Open / Download File
+                          </a>
+                        )}
+                      </div>
+                    )
+                  ) : (
+                    <div className="flex-1 flex items-center justify-center text-xs text-[var(--rc-text-muted)]">
+                      Select an uploaded resume on the left to inspect it.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -4,10 +4,13 @@ import React from 'react';
 import { RESUME_ACCENT_PALETTES, safeExternalUrl } from '@/lib/workspace-helpers';
 import type { ResumeData, ResumeLayoutConfig, ResumeSectionKey } from '@/types';
 
+export type SkillGroupId = 'technical' | 'tools' | 'soft' | 'languages';
+
 export interface ResumePageSlice {
   includeHeader: boolean;
   includeSummary: boolean;
   includeSkills: boolean;
+  skillGroups?: SkillGroupId[];
   experienceIds: string[];
   projectIds: string[];
   includeEducation: boolean;
@@ -162,25 +165,48 @@ export default function A4Templates({
 
     if (key === 'skills') {
       if (!includeSkills) return null;
-      const groups = [
-        { label: 'Technical', items: resume.skills.technical },
-        { label: 'Tools & Cloud', items: resume.skills.tools },
-        { label: 'Leadership', items: resume.skills.soft },
-        { label: 'Languages', items: resume.skills.languages },
-      ].filter((g) => g.items.length > 0);
+      const allPopulatedGroups: { id: SkillGroupId; label: string; items: string[] }[] = (
+        [
+          { id: 'technical' as const, label: 'Technical', items: resume.skills.technical },
+          { id: 'tools' as const, label: 'Tools & Cloud', items: resume.skills.tools },
+          { id: 'soft' as const, label: 'Leadership', items: resume.skills.soft },
+          { id: 'languages' as const, label: 'Languages', items: resume.skills.languages },
+        ]
+      ).filter((g) => g.items.length > 0);
+
+      if (allPopulatedGroups.length === 0) return null;
+
+      const isSidebarLayout =
+        layout.template === 'nordic-sidebar' || layout.template === 'two-column-slate';
+      const groups =
+        !isSidebarLayout && slice?.skillGroups && slice.skillGroups.length > 0
+          ? allPopulatedGroups.filter((g) => slice.skillGroups!.includes(g.id))
+          : allPopulatedGroups;
+
       if (groups.length === 0) return null;
+
+      const isSkillsContinued =
+        !isSidebarLayout &&
+        Boolean(slice?.skillGroups) &&
+        groups[0]?.id !== allPopulatedGroups[0]?.id;
 
       return (
         <section
           key="skills"
-          data-rc-block="skills"
+          data-rc-block={isSidebarLayout ? 'skills' : undefined}
           className="rc-avoid-break"
           style={{ marginBottom: `${m.sectionGap}px` }}
         >
-          <h2 style={sectionHeadingStyle}>Core Skills</h2>
+          <h2 style={sectionHeadingStyle}>
+            {isSkillsContinued ? 'Core Skills (Continued)' : 'Core Skills'}
+          </h2>
           <div style={{ display: 'flex', flexDirection: 'column', gap: `${Math.max(4, m.itemGap - 3)}px` }}>
             {groups.map((grp) => (
-              <div key={grp.label} style={{ fontSize: `${m.baseFont}pt`, lineHeight: m.lineHeight, color: '#1e293b' }}>
+              <div
+                key={grp.id}
+                data-rc-block={!isSidebarLayout ? `skill:${grp.id}` : undefined}
+                style={{ fontSize: `${m.baseFont}pt`, lineHeight: m.lineHeight, color: '#1e293b' }}
+              >
                 <strong style={{ color: '#0f172a' }}>{grp.label}: </strong>
                 <span>{grp.items.join(' · ')}</span>
               </div>

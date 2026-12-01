@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DndContext,
@@ -36,7 +36,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Button, Panel } from '@/components/ui/Primitives';
-import A4Templates, { type ResumePageSlice } from '@/components/resume/A4Templates';
+import A4Templates, {
+  type ResumePageSlice,
+  type SkillGroupId,
+} from '@/components/resume/A4Templates';
 import PreparingLoader from '@/components/animations/PreparingLoader';
 import {
   RESUME_ACCENT_PALETTES,
@@ -52,7 +55,7 @@ import type {
 } from '@/types';
 
 const PAGE_HEIGHT_PX = 1122; // 297mm @ 96dpi
-const USABLE_HEIGHT_PX = 990; // Safe vertical content allowance inside margins + continued headers
+const USABLE_HEIGHT_PX = 1062; // Fills clean margin-to-margin height without leaving bottom gaps
 
 const SECTION_LABELS: Record<ResumeSectionKey, string> = {
   summary: 'Professional Summary',
@@ -68,6 +71,7 @@ function createEmptySlice(includeHeader = false): ResumePageSlice {
     includeHeader,
     includeSummary: false,
     includeSkills: false,
+    skillGroups: [],
     experienceIds: [],
     projectIds: [],
     includeEducation: false,
@@ -80,6 +84,7 @@ function createFullSlice(resume: ResumeData): ResumePageSlice {
     includeHeader: true,
     includeSummary: true,
     includeSkills: true,
+    skillGroups: ['technical', 'tools', 'soft', 'languages'],
     experienceIds: resume.experiences.map((e) => e.id),
     projectIds: resume.projects.map((p) => p.id),
     includeEducation: true,
@@ -164,7 +169,38 @@ export default function ResumeStudio({
   const [exportingPdf, setExportingPdf] = useState(false);
   const [enhancingSummary, setEnhancingSummary] = useState(false);
   const [showNewMenu, setShowNewMenu] = useState(false);
+  const [fitOverride, setFitOverride] = useState<{
+    sig: string;
+    density: ResumeLayoutConfig['density'];
+    fontScale: number;
+  } | null>(null);
   const [pageSlices, setPageSlices] = useState<ResumePageSlice[]>(() => [createFullSlice(resume)]);
+
+  const layoutSignature = useMemo(
+    () =>
+      JSON.stringify({
+        t: layoutConfig.template,
+        d: layoutConfig.density,
+        s: layoutConfig.fontScale,
+        o: layoutConfig.sectionOrder,
+        h: layoutConfig.hiddenSections,
+        r: resume,
+      }),
+    [layoutConfig, resume]
+  );
+
+  const isCvFormat = layoutConfig.template === 'specialist-cv';
+  const effectiveLayout: ResumeLayoutConfig = useMemo(
+    () =>
+      !isCvFormat && fitOverride && fitOverride.sig === layoutSignature
+        ? {
+            ...layoutConfig,
+            density: fitOverride.density,
+            fontScale: fitOverride.fontScale,
+          }
+        : layoutConfig,
+    [isCvFormat, fitOverride, layoutSignature, layoutConfig]
+  );
 
   const isClient = useSyncExternalStore(
     () => () => {},
@@ -181,7 +217,7 @@ export default function ResumeStudio({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Measure real block heights offscreen and split cleanly across discrete physical pages
+  // Measure real block heights offscreen, auto-fit 1-page resume formats, and eliminate Page 1 gaps
   const recomputePages = useCallback(() => {
     const stage = document.getElementById('samarth-measure-stage');
     if (!stage || stage.scrollHeight === 0) {
@@ -190,11 +226,32 @@ export default function ResumeStudio({
     }
 
     const isTwoCol =
-      layoutConfig.template === 'nordic-sidebar' || layoutConfig.template === 'two-column-slate';
+      effectiveLayout.template === 'nordic-sidebar' || effectiveLayout.template === 'two-column-slate';
+    const asideEl = stage.querySelector('aside') as HTMLElement | null;
+    const mainEl = stage.querySelector('main') as HTMLElement | null;
+    const measuredFullHeight = isTwoCol
+      ? Math.max(asideEl?.scrollHeight || 0, mainEl?.scrollHeight || 0, stage.scrollHeight)
+      : stage.scrollHeight;
+
+    // For non-CV resume templates, dynamically adjust density/scale to fit cleanly on 1 page
+    if (!isCvFormat && fitOverride?.sig !== layoutSignature && measuredFullHeight > PAGE_HEIGHT_PX - 12) {
+      const ratio = (PAGE_HEIGHT_PX - 32) / measuredFullHeight;
+      const nextScale = Math.max(
+        0.74,
+        Math.min(layoutConfig.fontScale, Number((layoutConfig.fontScale * Math.sqrt(ratio)).toFixed(2)))
+      );
+      setFitOverride({
+        sig: layoutSignature,
+        density: 'compact',
+        fontScale: nextScale,
+      });
+      return;
+    }
+
     const sidebarKeys = new Set(['skills', 'education', 'certifications']);
 
     const headerEl = stage.querySelector('[data-rc-header="true"]') as HTMLElement | null;
-    const headerHeight = headerEl ? headerEl.offsetHeight + 18 : 96;
+    const headerHeight = headerEl ? headerEl.offsetHeight + 14 : 92;
 
     const blocks = Array.from(stage.querySelectorAll('[data-rc-block]')) as HTMLElement[];
     if (blocks.length === 0) {
@@ -203,16 +260,20 @@ export default function ResumeStudio({
     }
 
     const pages: ResumePageSlice[] = [createEmptySlice(true)];
-    let currentY = isTwoCol ? 36 : headerHeight + 36;
-    const marginReserve = 36;
+    const topPad = effectiveLayout.density === 'compact' ? 28 : 34;
+    let currentY = isTwoCol ? topPad : headerHeight + topPad;
+    const marginReserve = topPad;
 
     for (const block of blocks) {
       const key = block.dataset.rcBlock || '';
-      const h = block.offsetHeight + 16;
+      const h = block.offsetHeight + 10;
 
       // Sidebar sections stay anchored in column 1 of Page 1 for two-column formats
       if (isTwoCol && sidebarKeys.has(key)) {
-        if (key === 'skills') pages[0].includeSkills = true;
+        if (key === 'skills') {
+          pages[0].includeSkills = true;
+          pages[0].skillGroups = ['technical', 'tools', 'soft', 'languages'];
+        }
         if (key === 'education') pages[0].includeEducation = true;
         if (key === 'certifications') pages[0].includeCertifications = true;
         continue;
@@ -225,8 +286,14 @@ export default function ResumeStudio({
 
       const target = pages[pages.length - 1];
       if (key === 'summary') target.includeSummary = true;
-      else if (key === 'skills') target.includeSkills = true;
-      else if (key === 'education') target.includeEducation = true;
+      else if (key === 'skills') {
+        target.includeSkills = true;
+        target.skillGroups = ['technical', 'tools', 'soft', 'languages'];
+      } else if (key.startsWith('skill:')) {
+        target.includeSkills = true;
+        const grpId = key.slice(6) as SkillGroupId;
+        target.skillGroups = [...(target.skillGroups || []), grpId];
+      } else if (key === 'education') target.includeEducation = true;
       else if (key === 'certifications') target.includeCertifications = true;
       else if (key.startsWith('exp:')) target.experienceIds.push(key.slice(4));
       else if (key.startsWith('proj:')) target.projectIds.push(key.slice(5));
@@ -234,11 +301,17 @@ export default function ResumeStudio({
       currentY += h;
     }
 
+    // Standard resume formats avoid multi-page split whenever everything fits cleanly
+    if (pages.length === 1) {
+      setPageSlices([createFullSlice(resume)]);
+      return;
+    }
+
     setPageSlices(pages);
-  }, [layoutConfig.template, resume]);
+  }, [effectiveLayout, fitOverride?.sig, isCvFormat, layoutConfig.fontScale, layoutSignature, resume]);
 
   useEffect(() => {
-    const timer = setTimeout(recomputePages, 90);
+    const timer = setTimeout(recomputePages, 60);
     const stage = document.getElementById('samarth-measure-stage');
     if (!stage || typeof ResizeObserver === 'undefined') {
       return () => clearTimeout(timer);
@@ -249,7 +322,7 @@ export default function ResumeStudio({
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [resume, layoutConfig, recomputePages]);
+  }, [resume, effectiveLayout, recomputePages]);
 
   function pushEdit(next: ResumeData) {
     setHistoryPast((prev) => [...prev.slice(-24), resume]);
@@ -418,7 +491,7 @@ export default function ResumeStudio({
       >
         <A4Templates
           resume={resume}
-          layout={layoutConfig}
+          layout={effectiveLayout}
           elementId="samarth-measure-stage"
         />
       </div>
@@ -431,6 +504,11 @@ export default function ResumeStudio({
           </h2>
           <span className="text-[11px] font-mono text-[var(--rc-text-subtle)]">
             {pageSlices.length} {pageSlices.length === 1 ? 'Page' : 'Pages'}
+            {isCvFormat
+              ? ' · CV Format'
+              : fitOverride?.sig === layoutSignature
+                ? ' · Auto-fitted'
+                : ' · Resume Format'}
           </span>
         </div>
 
@@ -879,7 +957,7 @@ export default function ResumeStudio({
                   >
                     <A4Templates
                       resume={resume}
-                      layout={layoutConfig}
+                      layout={effectiveLayout}
                       slice={slice}
                       fixedHeight
                       className="samarth-page-sheet shadow-2xl"
@@ -902,7 +980,7 @@ export default function ResumeStudio({
               <A4Templates
                 key={`print-${idx}`}
                 resume={resume}
-                layout={layoutConfig}
+                layout={effectiveLayout}
                 slice={slice}
                 fixedHeight
                 className="samarth-print-page"

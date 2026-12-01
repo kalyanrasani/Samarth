@@ -14,8 +14,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Primitives';
 import PreparingLoader from '@/components/animations/PreparingLoader';
-import { fileToUploadedDoc } from '@/lib/workspace-helpers';
-import type { ResumeData } from '@/types';
+import { fileToUploadedDoc, persistUploadedResumeCopy } from '@/lib/workspace-helpers';
+import type { ResumeData, UploadedResumeCopy } from '@/types';
 
 interface CasualRoleDraft {
   id: string;
@@ -32,6 +32,8 @@ interface CapabilitiesOnboardingProps {
   initialResume: ResumeData;
   defaultEmail?: string;
   defaultName?: string;
+  deleteUploadsAfterParse?: boolean;
+  onDocumentSaved?: (doc: UploadedResumeCopy) => void;
   onComplete: (synthesized: ResumeData, note: string) => Promise<void>;
   onSkip: () => void;
 }
@@ -142,6 +144,8 @@ export default function CapabilitiesOnboarding({
   initialResume,
   defaultEmail = '',
   defaultName = '',
+  deleteUploadsAfterParse = false,
+  onDocumentSaved,
   onComplete,
   onSkip,
 }: CapabilitiesOnboardingProps) {
@@ -214,11 +218,17 @@ export default function CapabilitiesOnboarding({
     setImporting(true);
     try {
       const doc = await fileToUploadedDoc(file);
-      const res = await fetch('/api/ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'extract_resume', document: doc }),
-      });
+      const [res, savedCopy] = await Promise.all([
+        fetch('/api/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'extract_resume', document: doc }),
+        }),
+        persistUploadedResumeCopy(doc, deleteUploadsAfterParse),
+      ]);
+      if (savedCopy && onDocumentSaved) {
+        onDocumentSaved(savedCopy);
+      }
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Could not read resume.');
 
