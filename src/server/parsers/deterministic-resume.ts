@@ -1,4 +1,5 @@
 import 'server-only';
+import zlib from 'node:zlib';
 import mammoth from 'mammoth';
 import { validateDocumentUploadBuffer } from '@/lib/security/file-validation';
 import { ResumeDataSchema, StructuredJobDescriptionSchema } from '@/lib/validation/schemas';
@@ -56,13 +57,87 @@ async function extractPdfPlainText(buffer: Buffer): Promise<string> {
     const joined = pages.join('\n').trim();
     if (joined) return joined;
   } catch {
-    // Fall through to raw PDF text scan for malformed streams
+    // Fall through to pure-Node FlateDecode + ASCII PDF scanner when worker/DOMMatrix unavailable
   }
 
-  // Fallback ASCII/literal text scan for minimal uncompressed PDFs
-  const ascii = buffer.toString('latin1');
-  const literalMatches = Array.from(ascii.matchAll(/\(([^()]{2,200})\)\s*Tj/g))
-    .map((m) => m[1].replace(/\\([()\\])/g, '$1').trim())
+  return extractFlateAndRawPdfText(buffer);
+}
+
+function unescapePdfLiteral(raw: string): string {
+  return raw
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\r')
+    .replace(/\\t/g, ' ')
+    .replace(/\\([()\\])/g, '$1');
+}
+
+function extractTextFromPdfStream(streamText: string): string {
+  const chunks: string[] = [];
+  const tokenRegex = /\((?:\\.|[^\\()])*\)\s*Tj|\[(?:[^[\]]*)\]\s*TJ|\bT[dD*m]\b/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(streamText)) !== null) {
+    const tok = match[0];
+    if (tok.endsWith('Tj')) {
+      const lit = tok.slice(1, tok.lastIndexOf(')'));
+      const clean = unescapePdfLiteral(lit);
+      if (clean) chunks.push(clean);
+    } else if (tok.endsWith('TJ')) {
+      const literals = Array.from(tok.matchAll(/\(((?:\\.|[^\\()])*)\)/g)).map((m) =>
+        unescapePdfLiteral(m[1])
+      );
+      if (literals.length > 0) chunks.push(literals.join(''));
+    } else {
+      chunks.push('\n');
+    }
+  }
+
+  return chunks
+    .join(' ')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractFlateAndRawPdfText(buffer: Buffer): string {
+  const latin = buffer.toString('latin1');
+  const streamParts: string[] = [];
+  let cursor = 0;
+
+  while (cursor < latin.length) {
+    const streamIdx = latin.indexOf('stream', cursor);
+    if (streamIdx < 0) break;
+    let dataStart = streamIdx + 6;
+    if (latin[dataStart] === '\r' && latin[dataStart + 1] === '\n') dataStart += 2;
+    else if (latin[dataStart] === '\n' || latin[dataStart] === '\r') dataStart += 1;
+
+    const endIdx = latin.indexOf('endstream', dataStart);
+    if (endIdx < 0) break;
+
+    const slice = buffer.subarray(dataStart, endIdx);
+    let contentStr = '';
+    try {
+      contentStr = zlib.inflateSync(slice).toString('latin1');
+    } catch {
+      const rawStr = slice.toString('latin1');
+      if (/\)\s*Tj|\bTJ\b/.test(rawStr)) {
+        contentStr = rawStr;
+      }
+    }
+
+    if (contentStr && (/\)\s*Tj|\bTJ\b/.test(contentStr))) {
+      const extracted = extractTextFromPdfStream(contentStr);
+      if (extracted) streamParts.push(extracted);
+    }
+    cursor = endIdx + 9;
+  }
+
+  if (streamParts.length > 0) {
+    return streamParts.join('\n').trim();
+  }
+
+  const literalMatches = Array.from(latin.matchAll(/\(([^()]{2,200})\)\s*Tj/g))
+    .map((m) => unescapePdfLiteral(m[1]).trim())
     .filter((s) => /[a-zA-Z]{2,}/.test(s));
   return literalMatches.join('\n').trim();
 }

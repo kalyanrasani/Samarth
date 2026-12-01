@@ -1,5 +1,9 @@
 import 'server-only';
-import { getServerGeminiKey, getServerGeminiModel } from '@/lib/key-vault';
+import {
+  getServerGeminiKey,
+  getServerGeminiModel,
+  resolveLocalEncryptedKekEntriesSync,
+} from '@/lib/key-vault';
 
 export interface SupabasePublicEnv {
   url: string;
@@ -53,6 +57,17 @@ export function getKekKeyring(): Map<string, Buffer> {
   if (generic && !map.has('kek-v1')) {
     map.set('kek-v1', decodeKekMaterial(generic));
   }
+
+  // On local Windows dev, resolve Windows DPAPI encrypted KEK entries (SAMARTH_MASTER_KEK_V1_ENC)
+  if (process.platform === 'win32' && !process.env.VERCEL) {
+    const localEnc = resolveLocalEncryptedKekEntriesSync();
+    for (const [id, plainMaterial] of localEnc.entries()) {
+      if (!map.has(id)) {
+        map.set(id, decodeKekMaterial(plainMaterial));
+      }
+    }
+  }
+
   return map;
 }
 

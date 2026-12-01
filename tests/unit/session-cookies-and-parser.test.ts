@@ -1,4 +1,6 @@
+import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { handleApiError } from '@/server/services/api-error';
 import {
   buildBrowserSessionCookieString,
   toSessionOnlyCookieOptions,
@@ -92,5 +94,27 @@ IIT Madras · B.Tech Computer Science 2019
       base64Data: minimalPdf.toString('base64'),
     });
     expect(extracted).toContain('Hello Samarth');
+  });
+
+  it('extracts FlateDecode compressed PDF streams and maps KEK/PDF errors without 500 leaks', async () => {
+    const compressed = zlib.deflateSync(Buffer.from('BT /F1 12 Tf 72 720 Td [(Compressed ) 10 (Resume)] TJ ET', 'ascii'));
+    const flatePdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n1 0 obj<</Length ' + compressed.length + '/Filter/FlateDecode>>stream\n', 'ascii'),
+      compressed,
+      Buffer.from('\nendstream endobj\n%%EOF', 'ascii'),
+    ]);
+
+    const extracted = await extractDocumentPlainText({
+      fileName: 'compressed.pdf',
+      mimeType: 'application/pdf',
+      base64Data: flatePdf.toString('base64'),
+    });
+    expect(extracted).toContain('Compressed Resume');
+
+    const kekRes = handleApiError('test', new Error('Missing application encryption KEK (SAMARTH_MASTER_KEK_V1).'));
+    expect(kekRes.status).toBe(503);
+
+    const pdfErrRes = handleApiError('test', new Error('Could not read text from this PDF. Try a text-based PDF or DOCX.'));
+    expect(pdfErrRes.status).toBe(400);
   });
 });

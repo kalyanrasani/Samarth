@@ -33,6 +33,45 @@ type GeminiPart =
   | { text: string }
   | { inline_data: { mime_type: string; data: string } };
 
+function sanitizeJsonNulls(value: unknown): unknown {
+  if (value === null || value === undefined) return undefined;
+  if (Array.isArray(value)) {
+    return value.map(sanitizeJsonNulls).filter((item) => item !== undefined);
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const clean = sanitizeJsonNulls(v);
+      if (clean !== undefined) {
+        out[k] = clean;
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function normalizeResumeCandidateJson(rawObj: unknown): unknown {
+  const clean = sanitizeJsonNulls(rawObj);
+  if (!clean || typeof clean !== 'object') return clean;
+  const obj = { ...(clean as Record<string, unknown>) };
+
+  const addIds = (arr: unknown, prefix: string) =>
+    Array.isArray(arr)
+      ? arr.map((item, idx) =>
+          item && typeof item === 'object'
+            ? { id: `${prefix}-${idx + 1}`, ...(item as Record<string, unknown>) }
+            : item
+        )
+      : arr;
+
+  obj.experiences = addIds(obj.experiences, 'exp');
+  obj.projects = addIds(obj.projects, 'proj');
+  obj.education = addIds(obj.education, 'edu');
+  obj.certifications = addIds(obj.certifications, 'cert');
+  return obj;
+}
+
 function parseJsonSafely(raw: string): unknown {
   const cleaned = raw
     .trim()
@@ -40,12 +79,16 @@ function parseJsonSafely(raw: string): unknown {
     .replace(/```$/i, '')
     .trim();
   try {
-    return JSON.parse(cleaned);
+    return sanitizeJsonNulls(JSON.parse(cleaned));
   } catch {
-    const objMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (objMatch) return JSON.parse(objMatch[0]);
-    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-    if (arrMatch) return JSON.parse(arrMatch[0]);
+    try {
+      const objMatch = cleaned.match(/\{[\s\S]*\}/);
+      if (objMatch) return sanitizeJsonNulls(JSON.parse(objMatch[0]));
+      const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+      if (arrMatch) return sanitizeJsonNulls(JSON.parse(arrMatch[0]));
+    } catch {
+      // Throw controlled parse error below so fallback kicks in cleanly
+    }
     throw new Error('Could not parse valid JSON structure from processing engine.');
   }
 }
@@ -241,12 +284,14 @@ async function callGeminiGateway(
 }
 
 function shouldFallbackLocally(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
   return (
     msg.startsWith('MISSING_API_KEY') ||
     msg.startsWith('INVALID_API_KEY') ||
     msg.startsWith('RATE_LIMITED') ||
-    /timed out|temporarily unavailable|unavailable/i.test(msg)
+    /timed out|temporarily unavailable|unavailable|parse valid json|empty content|validation|zod/i.test(msg) ||
+    err instanceof z.ZodError ||
+    err instanceof SyntaxError
   );
 }
 
@@ -272,7 +317,7 @@ Required JSON schema:
 }`;
 
       const raw = await callGeminiGateway([...docParts, { text: prompt }], 0.1, true);
-      const parsed = ResumeDataSchema.parse(parseJsonSafely(raw));
+      const parsed = ResumeDataSchema.parse(normalizeResumeCandidateJson(parseJsonSafely(raw)));
 
       if (preservePhoto) {
         parsed.personal.showPhoto = preservePhoto.showPhoto;
@@ -471,7 +516,7 @@ ${minimizeResumeForAi(resume)}
 Return ONLY valid JSON matching the exact ResumeData structure.`;
 
     const raw = await callGeminiGateway([{ text: prompt }], 0.25, true);
-    const optimizedResume = ResumeDataSchema.parse(parseJsonSafely(raw));
+    const optimizedResume = ResumeDataSchema.parse(normalizeResumeCandidateJson(parseJsonSafely(raw)));
 
     // Preserve original photo metadata untouched
     optimizedResume.personal.showPhoto = resume.personal.showPhoto;
@@ -557,7 +602,7 @@ Return ONLY valid JSON matching exact ResumeData structure:
 }`;
 
       const raw = await callGeminiGateway([{ text: prompt }], 0.25, true);
-      const synthesized = ResumeDataSchema.parse(parseJsonSafely(raw));
+      const synthesized = ResumeDataSchema.parse(normalizeResumeCandidateJson(parseJsonSafely(raw)));
 
       if (input.baseResume?.personal) {
         synthesized.personal.showPhoto = input.baseResume.personal.showPhoto;

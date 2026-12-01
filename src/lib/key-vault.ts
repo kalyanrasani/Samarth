@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
@@ -11,11 +11,17 @@ interface KeyVaultCache {
   storageMode: 'encrypted' | 'env' | 'missing';
 }
 
+interface KekVaultCache {
+  mtimeMs: number;
+  entries: Map<string, string>;
+}
+
 const globalForVault = globalThis as unknown as {
   __jobmatchVaultCache?: KeyVaultCache;
+  __samarthKekVaultCache?: KekVaultCache;
 };
 
-function parseEnvFile(content: string): Record<string, string> {
+export function parseEnvFile(content: string): Record<string, string> {
   const result: Record<string, string> = {};
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -56,6 +62,79 @@ async function decryptWindowsDpapi(base64Blob: string): Promise<string> {
   );
 
   return stdout.trim();
+}
+
+function decryptWindowsDpapiSync(base64Blob: string): string {
+  if (process.platform !== 'win32') {
+    throw new Error('Encrypted key format is only supported on Windows DPAPI.');
+  }
+
+  const psScript = [
+    'Add-Type -AssemblyName System.Security',
+    '$b = [Convert]::FromBase64String($env:JOBMATCH_ENC_KEY)',
+    '$dec = [System.Security.Cryptography.ProtectedData]::Unprotect($b, $null, "CurrentUser")',
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '[Console]::Write([System.Text.Encoding]::UTF8.GetString($dec))',
+  ].join('; ');
+
+  const stdout = execFileSync(
+    'powershell',
+    ['-NoProfile', '-NonInteractive', '-Command', psScript],
+    {
+      env: { ...process.env, JOBMATCH_ENC_KEY: base64Blob },
+      encoding: 'utf8',
+      timeout: 5000,
+    }
+  );
+
+  return stdout.trim();
+}
+
+export function resolveLocalEncryptedKekEntriesSync(): Map<string, string> {
+  if (process.platform !== 'win32' || process.env.VERCEL) {
+    return new Map();
+  }
+
+  const envPath = path.join(/*turbopackIgnore: true*/ process.cwd(), '.env.local');
+  let mtimeMs = 0;
+  let diskVars: Record<string, string> = {};
+
+  try {
+    if (fs.existsSync(/*turbopackIgnore: true*/ envPath)) {
+      const stat = fs.statSync(/*turbopackIgnore: true*/ envPath);
+      mtimeMs = stat.mtimeMs;
+      if (
+        globalForVault.__samarthKekVaultCache &&
+        globalForVault.__samarthKekVaultCache.mtimeMs === mtimeMs
+      ) {
+        return globalForVault.__samarthKekVaultCache.entries;
+      }
+      const raw = fs.readFileSync(/*turbopackIgnore: true*/ envPath, 'utf-8');
+      diskVars = parseEnvFile(raw);
+    }
+  } catch {
+    // Fall back cleanly to process.env
+  }
+
+  const entries = new Map<string, string>();
+  const mappings: [string, string][] = [
+    ['kek-v1', diskVars.SAMARTH_MASTER_KEK_V1_ENC ?? process.env.SAMARTH_MASTER_KEK_V1_ENC ?? ''],
+    ['kek-v2', diskVars.SAMARTH_MASTER_KEK_V2_ENC ?? process.env.SAMARTH_MASTER_KEK_V2_ENC ?? ''],
+  ];
+
+  for (const [id, blob] of mappings) {
+    const clean = blob.trim();
+    if (!clean) continue;
+    try {
+      const dec = decryptWindowsDpapiSync(clean);
+      if (dec) entries.set(id, dec);
+    } catch (err) {
+      console.error(`Failed to decrypt encrypted KEK (${id}):`, err);
+    }
+  }
+
+  globalForVault.__samarthKekVaultCache = { mtimeMs, entries };
+  return entries;
 }
 
 /**
@@ -125,5 +204,5 @@ export async function getServerGeminiKey(): Promise<string> {
 }
 
 export function getServerGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+  return process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
 }
