@@ -37,6 +37,7 @@ export default function SignupPage() {
 
     setLoading(true);
     try {
+      document.cookie = 'samarth_auth_intent=signup; path=/; max-age=86400; SameSite=Lax';
       const supabase = createSupabaseBrowserClient();
       // Exact /auth/callback match (zero query params) avoids strict redirect allowlist rejection
       const { error } = await supabase.auth.signUp({

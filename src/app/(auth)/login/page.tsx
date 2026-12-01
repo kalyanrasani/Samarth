@@ -82,6 +82,7 @@ function LoginFormContent() {
     setLoading(true);
     setNeedsVerify(false);
     try {
+      document.cookie = 'samarth_auth_intent=login; path=/; max-age=3600; SameSite=Lax';
       const supabase = createSupabaseBrowserClient();
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
@@ -133,6 +134,7 @@ function LoginFormContent() {
 
     setLoading(true);
     try {
+      document.cookie = 'samarth_auth_intent=login; path=/; max-age=3600; SameSite=Lax';
       const supabase = createSupabaseBrowserClient();
       const redirectTo = `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signInWithOtp({
@@ -266,6 +268,19 @@ function LoginFormContent() {
       title="Sign in"
       subtitle="Continue to your Samarth workspace."
     >
+      {searchParams.get('verified') === '1' && (
+        <div className="mb-4 rounded-[10px] border border-[var(--rc-success)]/30 bg-[var(--rc-success-soft)] p-3 text-xs text-[var(--rc-text-muted)] space-y-1">
+          <p className="font-medium text-[var(--rc-text)]">Email link verified</p>
+          <p>
+            Sign in below — or if you opened a password reset link from a different browser,{' '}
+            <Link href="/reset-password" className="text-[var(--rc-accent)] hover:underline font-medium">
+              request the reset here
+            </Link>
+            .
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 p-1 rounded-[9px] bg-[var(--rc-bg)] border border-[var(--rc-border)] mb-5">
         <button
           type="button"

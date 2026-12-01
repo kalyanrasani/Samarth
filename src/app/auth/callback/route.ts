@@ -41,8 +41,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
   if (!supabaseUrl || !supabaseAnonKey) {
     return redirectWithCookies(
       `${origin}/login?error=${encodeURIComponent('Authentication service is not configured.')}`,
@@ -66,6 +66,7 @@ export async function GET(request: NextRequest) {
 
   let activeUser: User | null = null;
   let activeAccessToken: string | undefined;
+  let pkceRedirectType: string | null = null;
 
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
@@ -88,6 +89,8 @@ export async function GET(request: NextRequest) {
     }
     activeUser = data.user ?? data.session?.user ?? null;
     activeAccessToken = data.session?.access_token;
+    pkceRedirectType =
+      (data as { redirectType?: string | null }).redirectType ?? null;
   } else if (tokenHash && otpType) {
     const { data, error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
@@ -103,7 +106,8 @@ export async function GET(request: NextRequest) {
     activeUser = data.user ?? data.session?.user ?? null;
     activeAccessToken = data.session?.access_token;
   } else {
-    return redirectWithCookies(`${origin}/login`, cookiesToSet);
+    const fallbackDest = isRecoveryIntent ? '/reset-password?mode=update' : '/login';
+    return redirectWithCookies(`${origin}${fallbackDest}`, cookiesToSet);
   }
 
   if (!activeUser) {
@@ -118,6 +122,7 @@ export async function GET(request: NextRequest) {
 
   if (
     otpType === 'recovery' ||
+    pkceRedirectType === 'recovery' ||
     nextPath.startsWith('/reset-password') ||
     isLikelyRecoverySession(activeUser, activeAccessToken, intentCookie)
   ) {

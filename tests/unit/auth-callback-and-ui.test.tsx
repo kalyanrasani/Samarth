@@ -194,4 +194,34 @@ describe('Button layout and Supabase /auth/callback flows', () => {
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('https://samarth.vercel.app/login?verified=1');
   });
+
+  it('routes /auth/callback to /reset-password?mode=update when exchangeCodeForSession returns redirectType=recovery', async () => {
+    const jwt = makeJwtWithAmr([{ method: 'email' }]);
+
+    mockExchangeCodeForSession.mockResolvedValue({
+      data: {
+        user: { id: 'u-rec-type' },
+        session: { access_token: jwt, user: { id: 'u-rec-type' } },
+        redirectType: 'recovery',
+      },
+      error: null,
+    });
+
+    const req = new NextRequest('https://samarth.vercel.app/auth/callback?code=pkce-redirect-type');
+    const res = await GET(req);
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://samarth.vercel.app/reset-password?mode=update');
+    expect(res.cookies.get('sb-test-auth-token')?.value).toBe('session-cookie-value');
+  });
+
+  it('preserves recovery destination on hash-only /auth/callback fallback when samarth_auth_intent=recovery cookie exists', async () => {
+    const req = new NextRequest('https://samarth.vercel.app/auth/callback', {
+      headers: { cookie: 'samarth_auth_intent=recovery' },
+    });
+    const res = await GET(req);
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://samarth.vercel.app/reset-password?mode=update');
+  });
 });
