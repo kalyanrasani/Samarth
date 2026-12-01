@@ -61,7 +61,7 @@ export function Button({
       ) : icon ? (
         <span className="inline-flex items-center shrink-0">{icon}</span>
       ) : null}
-      <span className="whitespace-nowrap">{children}</span>
+      <span className="inline-flex flex-row items-center justify-center gap-1.5 whitespace-nowrap">{children}</span>
     </motion.button>
   );
 }

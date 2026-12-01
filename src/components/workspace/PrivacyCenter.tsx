@@ -362,7 +362,7 @@ export default function PrivacyCenter({
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[8px] border border-[var(--rc-border-strong)] text-xs font-medium cursor-pointer hover:bg-[var(--rc-bg)] transition-colors">
+          <label className="inline-flex flex-row items-center gap-2 px-3 py-1.5 rounded-[8px] border border-[var(--rc-border-strong)] text-xs font-medium cursor-pointer hover:bg-[var(--rc-bg)] transition-colors whitespace-nowrap shrink-0">
             <Camera className="w-3.5 h-3.5" />
             Upload Photo
             <input
@@ -624,16 +624,13 @@ export default function PrivacyCenter({
           Keys, Export &amp; Sessions
         </h3>
         <div className="flex flex-wrap gap-3">
-          <Button variant="secondary" onClick={handleRotateKey} loading={rotatingKey}>
-            <RefreshCw className="w-3.5 h-3.5" />
+          <Button variant="secondary" onClick={handleRotateKey} loading={rotatingKey} icon={<RefreshCw className="w-3.5 h-3.5" />}>
             Rotate Encryption Key
           </Button>
-          <Button variant="secondary" onClick={handleExportData} loading={exporting}>
-            <Download className="w-3.5 h-3.5" />
-            Export All Data (JSON)
+          <Button variant="secondary" onClick={handleExportData} loading={exporting} icon={<Download className="w-3.5 h-3.5" />}>
+            Export All Data
           </Button>
-          <Button variant="secondary" onClick={handleSignOutOtherSessions}>
-            <LogOut className="w-3.5 h-3.5" />
+          <Button variant="secondary" onClick={handleSignOutOtherSessions} icon={<LogOut className="w-3.5 h-3.5" />}>
             Revoke Other Devices
           </Button>
         </div>

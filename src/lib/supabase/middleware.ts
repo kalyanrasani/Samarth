@@ -58,6 +58,19 @@ export async function refreshSupabaseProxySession(request: NextRequest): Promise
     return addSecurityHeaders(NextResponse.redirect(redirectUrl));
   }
 
+  const reqPath = request.nextUrl.pathname;
+  const hasAuthParams =
+    request.nextUrl.searchParams.has('code') ||
+    request.nextUrl.searchParams.has('token_hash');
+  if (
+    hasAuthParams &&
+    (reqPath === '/' || reqPath === '/login' || reqPath === '/signup')
+  ) {
+    const callbackUrl = request.nextUrl.clone();
+    callbackUrl.pathname = '/auth/callback';
+    return addSecurityHeaders(NextResponse.redirect(callbackUrl));
+  }
+
   if (isRedirectAuthedPage && user && user.email_confirmed_at) {
     const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (!aal || aal.nextLevel !== 'aal2' || aal.currentLevel === 'aal2') {

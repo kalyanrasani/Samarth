@@ -51,7 +51,7 @@ import type {
 } from '@/types';
 
 const PAGE_HEIGHT_PX = 1122; // 297mm @ 96dpi
-const USABLE_HEIGHT_PX = 1042; // Safe vertical content allowance inside margins
+const USABLE_HEIGHT_PX = 990; // Safe vertical content allowance inside margins + continued headers
 
 const SECTION_LABELS: Record<ResumeSectionKey, string> = {
   summary: 'Professional Summary',
@@ -366,6 +366,11 @@ export default function ResumeStudio({
           useCORS: true,
           logging: false,
           onclone: (doc) => {
+            doc.querySelectorAll('.samarth-page-frame').forEach((el) => {
+              const frame = el as HTMLElement;
+              frame.style.width = '210mm';
+              frame.style.height = '297mm';
+            });
             doc.querySelectorAll('.samarth-zoom-shell').forEach((el) => {
               (el as HTMLElement).style.transform = 'none';
             });
@@ -789,6 +794,7 @@ export default function ResumeStudio({
                   Page {idx + 1} of {pageSlices.length}
                 </span>
                 <div
+                  className="samarth-page-frame"
                   style={{
                     width: `calc(210mm * ${zoom})`,
                     height: `${PAGE_HEIGHT_PX * zoom}px`,
